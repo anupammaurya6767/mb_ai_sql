@@ -37,17 +37,29 @@ function resolveDatasetTable(datasetKey) {
   return sanitizeTableName(full);
 }
 
+function envTrim(key) {
+  const v = process.env[key];
+  if (v == null) {
+    return undefined;
+  }
+  return String(v).trim();
+}
+
 function getDbConfig() {
   const requestTimeout = parseInt(process.env.DB_REQUEST_TIMEOUT_MS || "120000", 10);
   const connectTimeout = parseInt(process.env.DB_CONNECT_TIMEOUT_MS || "60000", 10);
+  const encryptEnv = String(process.env.DB_ENCRYPT || "")
+    .trim()
+    .toLowerCase();
+  const encrypt = encryptEnv === "1" || encryptEnv === "true" || encryptEnv === "yes";
   return {
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    server: process.env.DB_SERVER,
-    port: parseInt(process.env.DB_PORT || "1433", 10),
-    database: process.env.DB_NAME,
+    user: envTrim("DB_USER"),
+    password: envTrim("DB_PASSWORD"),
+    server: envTrim("DB_SERVER"),
+    port: parseInt(envTrim("DB_PORT") || "1433", 10),
+    database: envTrim("DB_NAME"),
     options: {
-      encrypt: false,
+      encrypt,
       trustServerCertificate: true,
       requestTimeout: Number.isFinite(requestTimeout) ? requestTimeout : 120000,
       connectTimeout: Number.isFinite(connectTimeout) ? connectTimeout : 60000,
