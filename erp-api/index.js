@@ -1,0 +1,943 @@
+require("dotenv").config({ quiet: true });
+const path = require("path");
+const http = require("http");
+const express = require("express");
+const sql = require("mssql");
+const cors = require("cors");
+const parentDir = path.join(__dirname, "..");
+const {
+  DATASET_REGISTRY,
+  DATASET_KEYS,
+} = require(path.join(parentDir, "datasets-registry"));
+const {
+  buildSchemaCatalog,
+  nlToSelectSql,
+  adaptiveSummaryEnabled,
+  summarizeAdaptiveResult,
+} = require("./ai-sql");
+const { buildSchemaDocFromDb } = require(path.join(parentDir, "ai-schema-introspect"));
+const {
+  getMirrorUrl,
+  isMirrorReadEnabled,
+  mirrorFallbackToLive,
+  loadMirrorSnapshotRows,
+  listMirrorSnapshotMeta,
+  filterMirrorRows,
+} = require(path.join(parentDir, "mirror-read"));
+const {
+  getDatasetEntry,
+  getFilterColumns,
+  getFilterMatchMode,
+  sanitizeColumnName,
+  isIsoDate,
+  parseDatasetFilters,
+  buildLikePattern,
+} = require(path.join(parentDir, "filter-query"));
+
+const SCHEMA_CATALOG_FALLBACK = buildSchemaCatalog(DATASET_REGISTRY);
+
+/** Rich prompt text: live columns from DB when introspection succeeds */
+let aiSchemaContextCache = null;
+let aiSchemaContextPromise = null;
+
+async function ensureAiSchemaContext(pool) {
+  if (process.env.AI_SCHEMA_DISABLE === "1" || process.env.AI_SCHEMA_DISABLE === "true") {
+    return SCHEMA_CATALOG_FALLBACK;
+  }
+  if (aiSchemaContextCache) {
+    return aiSchemaContextCache;
+  }
+  if (!aiSchemaContextPromise) {
+    const maxTables = parseInt(process.env.AI_SCHEMA_MAX_TABLES || "14", 10);
+    aiSchemaContextPromise = buildSchemaDocFromDb(pool, DATASET_REGISTRY, { maxTables })
+      .then((doc) => {
+        const trimmed = doc && String(doc).trim();
+        aiSchemaContextCache = trimmed
+          ? `${trimmed}\n\n---\nDataset catalog (keys for routing; columns above win):\n${SCHEMA_CATALOG_FALLBACK}`
+          : SCHEMA_CATALOG_FALLBACK;
+        return aiSchemaContextCache;
+      })
+      .catch((err) => {
+        console.warn("[ai-schema] introspection failed, using catalog only:", err.message);
+        aiSchemaContextCache = SCHEMA_CATALOG_FALLBACK;
+        return aiSchemaContextCache;
+      });
+  }
+  return aiSchemaContextPromise;
+}
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+/** Optional: set API_KEY in env to require matching X-API-Key on /api/* (except /api/health). */
+app.use((req, res, next) => {
+  const required = String(process.env.API_KEY || "").trim();
+  if (!required) {
+    return next();
+  }
+  const path = req.path || "";
+  if (path === "/api/health") {
+    return next();
+  }
+  if (!path.startsWith("/api/")) {
+    return next();
+  }
+  const sent = String(req.get("x-api-key") || req.get("X-API-Key") || "").trim();
+  if (sent !== required) {
+    res.status(403).json({
+      error: "forbidden",
+      message: "Invalid or missing X-API-Key header",
+    });
+    return;
+  }
+  next();
+});
+
+const port = parseInt(process.env.PORT || "3000", 10);
+
+function envTrim(key) {
+  const v = process.env[key];
+  if (v == null) {
+    return undefined;
+  }
+  return String(v).trim();
+}
+
+function getDbConfig() {
+  const requestTimeout = parseInt(process.env.DB_REQUEST_TIMEOUT_MS || "120000", 10);
+  const connectTimeout = parseInt(process.env.DB_CONNECT_TIMEOUT_MS || "60000", 10);
+  const encryptEnv = String(process.env.DB_ENCRYPT || "")
+    .trim()
+    .toLowerCase();
+  const encrypt = encryptEnv === "1" || encryptEnv === "true" || encryptEnv === "yes";
+  return {
+    user: envTrim("DB_USER"),
+    password: envTrim("DB_PASSWORD"),
+    server: envTrim("DB_SERVER"),
+    port: parseInt(envTrim("DB_PORT") || "1433", 10),
+    database: envTrim("DB_NAME"),
+    options: {
+      encrypt,
+      trustServerCertificate: true,
+      /** Default was 15s — large views (e.g. VwAIBranch) often need longer */
+      requestTimeout: Number.isFinite(requestTimeout) ? requestTimeout : 120000,
+      connectTimeout: Number.isFinite(connectTimeout) ? connectTimeout : 60000,
+    },
+    pool: { max: 10, min: 0, idleTimeoutMillis: 30000 },
+  };
+}
+
+/** Only allow schema.table names for dynamic SQL */
+function sanitizeTableName(raw) {
+  const s = String(raw || "").trim();
+  if (!/^[a-zA-Z0-9_]+\.[a-zA-Z0-9_]+$/.test(s)) {
+    return null;
+  }
+  return s;
+}
+
+/** Single SQL identifier (no dots) for schema/object names from URL params */
+function sanitizeIdentifier(raw) {
+  const s = String(raw || "").trim().replace(/^\[|\]$/g, "");
+  if (!s || s.length > 128 || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(s)) {
+    return null;
+  }
+  return s;
+}
+
+/**
+ * Runs SELECT TOP (@limit) * FROM table [WHERE ...] with parameterized filters.
+ * Query params: from, to (yyyy-mm-dd or dd.mm.yyyy), fy (e.g. FY26 → Apr–Mar India FY),
+ * branch, status, department, category.
+ * @throws {Error & { status?: number, code?: string }} on validation errors
+ */
+async function runFilteredDatasetQuery(pool, table, datasetKey, limit, query) {
+  const dk = String(datasetKey || "").toLowerCase().trim();
+  const entry = getDatasetEntry(dk);
+  const envPrefix = (entry && entry.filterPrefix) || "DATASET";
+  const prefix = entry && entry.filterPrefix;
+
+  const cfg = getFilterColumns(dk);
+  const dateCol = sanitizeColumnName(cfg.date);
+  const branchCol = sanitizeColumnName(cfg.branch);
+  const statusCol = sanitizeColumnName(cfg.status);
+  const deptCol = sanitizeColumnName(cfg.department);
+  const catCol = sanitizeColumnName(cfg.category);
+
+  const { from, to, branch, status, department, category } = parseDatasetFilters(query, dk);
+
+  if ((from && !to) || (!from && to)) {
+    const e = new Error("from_and_to_must_be_used_together");
+    e.status = 400;
+    e.code = "invalid_date_range";
+    throw e;
+  }
+  if (from && to) {
+    if (!isIsoDate(from) || !isIsoDate(to)) {
+      const e = new Error("from_and_to_must_be_YMD_or_dd_mm_yyyy");
+      e.status = 400;
+      e.code = "invalid_date_format";
+      throw e;
+    }
+    if (!dateCol) {
+      const e = new Error(
+        `Set ${envPrefix}_FILTER_DATE_COLUMN in server env (column must exist on this view)`
+      );
+      e.status = 400;
+      e.code = "date_filter_not_configured";
+      throw e;
+    }
+  }
+
+  if (branch) {
+    if (!branchCol) {
+      const e = new Error("branch_filter_not_configured");
+      e.status = 400;
+      e.code = "branch_filter_not_configured";
+      throw e;
+    }
+  }
+
+  if (status) {
+    if (!statusCol) {
+      const e = new Error("status_filter_not_configured");
+      e.status = 400;
+      e.code = "status_filter_not_configured";
+      throw e;
+    }
+  }
+
+  if (department) {
+    if (!deptCol) {
+      const e = new Error("department_filter_not_configured");
+      e.status = 400;
+      e.code = "department_filter_not_configured";
+      throw e;
+    }
+  }
+
+  if (category) {
+    if (!catCol) {
+      const e = new Error("category_filter_not_configured");
+      e.status = 400;
+      e.code = "category_filter_not_configured";
+      throw e;
+    }
+  }
+
+  const request = pool.request();
+  request.input("limit", sql.Int, limit);
+
+  const whereParts = [];
+  if (from && to && dateCol) {
+    request.input("from", sql.VarChar(10), from);
+    request.input("to", sql.VarChar(10), to);
+    whereParts.push(
+      `CAST([${dateCol}] AS DATE) BETWEEN CAST(@from AS DATE) AND CAST(@to AS DATE)`
+    );
+  }
+  if (branch && branchCol) {
+    const bMode = prefix ? getFilterMatchMode(prefix, "BRANCH") : "equal";
+    if (bMode === "like") {
+      request.input("branchLike", sql.NVarChar(4000), buildLikePattern(branch));
+      whereParts.push(
+        `CAST([${branchCol}] AS NVARCHAR(4000)) LIKE @branchLike ESCAPE '\\'`
+      );
+    } else {
+      request.input("branch", sql.NVarChar(4000), branch);
+      whereParts.push(`CAST([${branchCol}] AS NVARCHAR(4000)) = @branch`);
+    }
+  }
+  if (status && statusCol) {
+    request.input("status", sql.NVarChar(4000), status);
+    whereParts.push(`CAST([${statusCol}] AS NVARCHAR(4000)) = @status`);
+  }
+  if (department && deptCol) {
+    const dMode = prefix ? getFilterMatchMode(prefix, "DEPARTMENT") : "equal";
+    if (dMode === "like") {
+      request.input("deptLike", sql.NVarChar(4000), buildLikePattern(department));
+      whereParts.push(
+        `CAST([${deptCol}] AS NVARCHAR(4000)) LIKE @deptLike ESCAPE '\\'`
+      );
+    } else {
+      request.input("department", sql.NVarChar(4000), department);
+      whereParts.push(`CAST([${deptCol}] AS NVARCHAR(4000)) = @department`);
+    }
+  }
+  if (category && catCol) {
+    const cMode = prefix ? getFilterMatchMode(prefix, "CATEGORY") : "equal";
+    if (cMode === "like") {
+      request.input("catLike", sql.NVarChar(4000), buildLikePattern(category));
+      whereParts.push(
+        `CAST([${catCol}] AS NVARCHAR(4000)) LIKE @catLike ESCAPE '\\'`
+      );
+    } else {
+      request.input("category", sql.NVarChar(4000), category);
+      whereParts.push(`CAST([${catCol}] AS NVARCHAR(4000)) = @category`);
+    }
+  }
+
+  let sqlText = `SELECT TOP (@limit) * FROM ${table}`;
+  if (whereParts.length) {
+    sqlText += ` WHERE ${whereParts.join(" AND ")}`;
+  }
+
+  return request.query(sqlText);
+}
+
+let poolPromise = null;
+function getPool() {
+  if (!poolPromise) {
+    poolPromise = sql.connect(getDbConfig());
+  }
+  return poolPromise;
+}
+
+/** Buffers / binary columns break JSON for Sheets; stringify safely */
+function rowsForJson(recordset) {
+  return recordset.map((row) => {
+    const out = {};
+    for (const key of Object.keys(row)) {
+      const val = row[key];
+      if (Buffer.isBuffer(val)) {
+        out[key] = val.toString("hex");
+      } else if (val instanceof Uint8Array) {
+        out[key] = Buffer.from(val).toString("hex");
+      } else {
+        out[key] = val;
+      }
+    }
+    return out;
+  });
+}
+
+function parseLimit(query) {
+  const rawLimit = parseInt(query.limit || "10", 10);
+  return Number.isFinite(rawLimit)
+    ? Math.min(Math.max(rawLimit, 1), 500)
+    : 10;
+}
+
+/**
+ * Whitelist: dataset keys come only from DATASET_REGISTRY (see datasets-registry.js).
+ */
+function resolveDatasetTable(datasetKey) {
+  const e = getDatasetEntry(datasetKey);
+  if (!e) {
+    return null;
+  }
+  let full = e.defaultTable;
+  if (e.envOverride && process.env[e.envOverride]) {
+    full = process.env[e.envOverride];
+  }
+  return sanitizeTableName(full);
+}
+
+/**
+ * UI + Apps Script: which filters exist per dataset (driven by env columns only).
+ */
+function buildConnectorConfig() {
+  const datasets = [];
+  for (const entry of DATASET_REGISTRY) {
+    const table = resolveDatasetTable(entry.key);
+    if (!table) {
+      continue;
+    }
+    const cfg = getFilterColumns(entry.key);
+    const dateCol = sanitizeColumnName(cfg.date);
+    const branchCol = sanitizeColumnName(cfg.branch);
+    const statusCol = sanitizeColumnName(cfg.status);
+    const deptCol = sanitizeColumnName(cfg.department);
+    const catCol = sanitizeColumnName(cfg.category);
+    const p = entry.filterPrefix || "";
+    const shortObject = table.includes(".") ? table.split(".").pop() : table;
+    datasets.push({
+      key: entry.key,
+      label: entry.label,
+      objectName: table,
+      shortName: shortObject,
+      filters: {
+        date: { enabled: Boolean(dateCol), column: dateCol || null },
+        financialYear: {
+          enabled: Boolean(dateCol),
+          hint: "Apr–Mar (India-style). Use fy=FY26 or set From/To instead.",
+        },
+        branch: {
+          enabled: Boolean(branchCol),
+          column: branchCol || null,
+          match: p ? getFilterMatchMode(p, "BRANCH") : "equal",
+        },
+        status: { enabled: Boolean(statusCol), column: statusCol || null },
+        department: {
+          enabled: Boolean(deptCol),
+          column: deptCol || null,
+          match: p ? getFilterMatchMode(p, "DEPARTMENT") : "equal",
+        },
+        category: {
+          enabled: Boolean(catCol),
+          column: catCol || null,
+          match: p ? getFilterMatchMode(p, "CATEGORY") : "equal",
+        },
+      },
+    });
+  }
+  return {
+    maxLimit: 500,
+    datasetCount: datasets.length,
+    dateInputHint: "dd.mm.yyyy, dd-mm-yyyy, or yyyy-mm-dd",
+    datasets,
+  };
+}
+
+/** No SQL Server query — may list mirror snapshot keys from PostgreSQL when mirror read is enabled */
+app.get("/api/connector-config", async (req, res) => {
+  try {
+    const base = buildConnectorConfig();
+    base.mirror = {
+      readEnabled: Boolean(isMirrorReadEnabled() && getMirrorUrl()),
+      fallbackToLive: mirrorFallbackToLive(),
+      snapshots: [],
+    };
+    if (base.mirror.readEnabled) {
+      try {
+        base.mirror.snapshots = await listMirrorSnapshotMeta();
+      } catch (err) {
+        console.warn("[connector-config] mirror list failed:", err.message);
+        base.mirror.snapshots = [];
+        base.mirror.mirrorListError = String(err.message);
+      }
+    }
+    res.json(base);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "config_failed", message: String(err.message) });
+  }
+});
+
+app.get("/api/health", async (req, res) => {
+  const out = { ok: true, db: true, mirror: null };
+  try {
+    const pool = await getPool();
+    await pool.request().query("SELECT 1 AS ok");
+  } catch (err) {
+    console.error(err);
+    out.ok = false;
+    out.db = false;
+    out.error = "db_unavailable";
+    res.status(500).json(out);
+    return;
+  }
+  if (isMirrorReadEnabled() && getMirrorUrl()) {
+    try {
+      const snaps = await listMirrorSnapshotMeta();
+      out.mirror = { ok: true, snapshotCount: snaps.length };
+    } catch (err) {
+      out.mirror = { ok: false, error: String(err.message) };
+    }
+  }
+  res.json(out);
+});
+
+/** Snapshot inventory (same auth as other /api routes) */
+app.get("/api/mirror-status", async (req, res) => {
+  if (!isMirrorReadEnabled() || !getMirrorUrl()) {
+    res.status(403).json({
+      error: "mirror_read_disabled",
+      message: "Set MIRROR_READ_ENABLED=1 and MIRROR_DATABASE_URL",
+    });
+    return;
+  }
+  try {
+    const snapshots = await listMirrorSnapshotMeta();
+    res.json({ snapshots });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "mirror_status_failed", message: String(err.message) });
+  }
+});
+
+/**
+ * GET /api/dataset/:name
+ * Names map to views/tables via env whitelist only (see resolveDatasetTable).
+ */
+app.get("/api/dataset/:name", async (req, res) => {
+  const limit = parseLimit(req.query);
+  const dk = String(req.params.name || "").toLowerCase().trim();
+  const table = resolveDatasetTable(dk);
+  if (!table) {
+    res.status(400).json({
+      error: "unknown_dataset",
+      hint: "GET /api/connector-config lists valid keys",
+      allowed: DATASET_KEYS,
+    });
+    return;
+  }
+
+  const source = String(req.query.source || "").toLowerCase().trim();
+  if (source === "mirror") {
+    if (!isMirrorReadEnabled() || !getMirrorUrl()) {
+      res.status(403).json({
+        error: "mirror_read_disabled",
+        message: "Set MIRROR_READ_ENABLED=1 and a valid MIRROR_DATABASE_URL on the server",
+      });
+      return;
+    }
+    try {
+      const snap = await loadMirrorSnapshotRows(dk);
+      if (snap == null) {
+        if (mirrorFallbackToLive()) {
+          /* fall through to SQL Server */
+        } else {
+          res.status(503).json({
+            error: "mirror_unavailable",
+            message: "Could not connect to PostgreSQL mirror",
+          });
+          return;
+        }
+      } else {
+        const filtered = filterMirrorRows(snap.rows, dk, limit, req.query);
+        if (filtered.error) {
+          res.status(filtered.error.status).json({
+            error: filtered.error.code,
+            message: filtered.error.message,
+          });
+          return;
+        }
+        res.setHeader("X-ERP-Data-Source", "mirror");
+        res.json(rowsForJson(filtered.rows));
+        return;
+      }
+    } catch (err) {
+      console.error("[mirror-read]", err);
+      if (!mirrorFallbackToLive()) {
+        res.status(500).json({
+          error: "mirror_read_failed",
+          message: String(err.message),
+        });
+        return;
+      }
+    }
+  }
+
+  try {
+    const pool = await getPool();
+    const result = await runFilteredDatasetQuery(pool, table, dk, limit, req.query);
+    res.setHeader("X-ERP-Data-Source", "live");
+    res.json(rowsForJson(result.recordset));
+  } catch (err) {
+    if (err.status === 400) {
+      res.status(400).json({
+        error: err.code || "bad_request",
+        message: err.message,
+      });
+      return;
+    }
+    console.error(err);
+    res.status(500).json({ error: "query_failed", message: String(err.message) });
+  }
+});
+
+/**
+ * Legacy route — same dataset as /api/dataset/sales (sales view by default).
+ */
+app.get("/api/sales", async (req, res) => {
+  const limit = parseLimit(req.query);
+  const table = sanitizeTableName(
+    process.env.SALES_VIEW || process.env.SALES_TABLE || "dbo.VwAISalesData"
+  );
+  if (!table) {
+    res.status(500).json({ error: "Invalid SALES_VIEW / SALES_TABLE in .env" });
+    return;
+  }
+
+  try {
+    const pool = await getPool();
+    const result = await runFilteredDatasetQuery(pool, table, "sales", limit, req.query);
+    res.json(rowsForJson(result.recordset));
+  } catch (err) {
+    if (err.status === 400) {
+      res.status(400).json({
+        error: err.code || "bad_request",
+        message: err.message,
+      });
+      return;
+    }
+    console.error(err);
+    res.status(500).json({ error: "query_failed", message: String(err.message) });
+  }
+});
+
+/**
+ * POST /api/query/ai
+ * Body: { "question": "natural language..." }
+ * Returns: { sql, rowCount, data } — SELECT only, validated; requires OPENAI_API_KEY.
+ */
+app.post("/api/query/ai", async (req, res) => {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey || !String(apiKey).trim()) {
+    res.status(503).json({
+      error: "openai_not_configured",
+      message: "Set OPENAI_API_KEY on the server",
+    });
+    return;
+  }
+
+  const question = String(req.body?.question ?? "").trim();
+  if (!question) {
+    res.status(400).json({ error: "missing_question", message: "Send JSON { question: \"...\" }" });
+    return;
+  }
+  if (question.length > 4000) {
+    res.status(400).json({ error: "question_too_long", max: 4000 });
+    return;
+  }
+
+  const model = process.env.OPENAI_MODEL || "gpt-4o-mini";
+
+  let pool;
+  try {
+    pool = await getPool();
+  } catch (err) {
+    console.error("[ai-query] database unavailable:", err);
+    res.status(503).json({
+      error: "db_unavailable",
+      message: String(err.message || err),
+    });
+    return;
+  }
+
+  const schemaContext = await ensureAiSchemaContext(pool);
+
+  let sqlText;
+  try {
+    sqlText = await nlToSelectSql({
+      apiKey: String(apiKey).trim(),
+      model,
+      question,
+      schemaCatalog: schemaContext,
+    });
+  } catch (err) {
+    if (err.status === 400) {
+      res.status(400).json({
+        error: err.code || "bad_request",
+        message: err.message,
+      });
+      return;
+    }
+    if (err.code === "openai_quota_exceeded") {
+      res.status(429).json({
+        error: "openai_quota_exceeded",
+        message: err.message,
+        billingUrl: "https://platform.openai.com/account/billing",
+        usageUrl: "https://platform.openai.com/usage",
+      });
+      return;
+    }
+    if (err.code === "openai_auth_failed") {
+      res.status(503).json({
+        error: "openai_auth_failed",
+        message: err.message,
+      });
+      return;
+    }
+    if (err.code === "openai_api_error") {
+      console.error("[ai-query] OpenAI API error:", err);
+      res.status(502).json({
+        error: "openai_api_error",
+        message: String(err.message || err),
+      });
+      return;
+    }
+    console.error("[ai-query] generation failed:", err);
+    res.status(500).json({
+      error: "ai_generation_failed",
+      message: String(err.message || err),
+    });
+    return;
+  }
+
+  try {
+    const result = await pool.request().query(sqlText);
+    const data = rowsForJson(result.recordset);
+    res.json({
+      sql: sqlText,
+      rowCount: data.length,
+      data,
+    });
+  } catch (err) {
+    console.error("[ai-query] execution failed:", err);
+    res.status(500).json({
+      error: "query_failed",
+      message: String(err.message),
+      sql: sqlText,
+    });
+  }
+});
+
+/* ─────────────────────────────────────────────────────────────
+   DYNAMIC SCHEMA ENDPOINTS  (explorer + adaptive AI)
+   ───────────────────────────────────────────────────────────── */
+
+/**
+ * GET /api/schema/objects
+ * Returns ALL tables and views visible in INFORMATION_SCHEMA.
+ * The sidebar uses this to populate the Explorer tab without any whitelist.
+ */
+app.get("/api/schema/objects", async (req, res) => {
+  try {
+    const pool = await getPool();
+    const result = await pool.request().query(`
+      SELECT
+        TABLE_SCHEMA  AS [schema],
+        TABLE_NAME    AS [name],
+        TABLE_TYPE    AS [type]
+      FROM INFORMATION_SCHEMA.TABLES
+      ORDER BY TABLE_TYPE DESC, TABLE_SCHEMA, TABLE_NAME
+    `);
+    const all = rowsForJson(result.recordset);
+    res.json({
+      tables: all.filter((o) => o.type === "BASE TABLE"),
+      views:  all.filter((o) => o.type === "VIEW"),
+      total:  all.length,
+    });
+  } catch (err) {
+    console.error("[schema/objects]", err);
+    res.status(500).json({ error: "schema_failed", message: String(err.message) });
+  }
+});
+
+/**
+ * GET /api/schema/columns/:schemaName/:objectName
+ * Returns INFORMATION_SCHEMA.COLUMNS for one table or view.
+ * Sidebar uses this when user clicks a DB object in the Explorer.
+ */
+app.get("/api/schema/columns/:schemaName/:objectName", async (req, res) => {
+  const schemaName = sanitizeIdentifier(req.params.schemaName);
+  const objectName = sanitizeIdentifier(req.params.objectName);
+  if (!schemaName || !objectName) {
+    return res.status(400).json({ error: "invalid_name", message: "Invalid schema or object name" });
+  }
+  try {
+    const pool = await getPool();
+    const result = await pool
+      .request()
+      .input("sch", sql.NVarChar(128), schemaName)
+      .input("obj", sql.NVarChar(128), objectName)
+      .query(`
+        SELECT
+          COLUMN_NAME        AS column_name,
+          DATA_TYPE          AS data_type,
+          IS_NULLABLE        AS is_nullable,
+          CHARACTER_MAXIMUM_LENGTH AS max_length,
+          NUMERIC_PRECISION  AS numeric_precision,
+          NUMERIC_SCALE      AS numeric_scale,
+          ORDINAL_POSITION   AS ordinal_position
+        FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_SCHEMA = @sch AND TABLE_NAME = @obj
+        ORDER BY ORDINAL_POSITION
+      `);
+    res.json(rowsForJson(result.recordset));
+  } catch (err) {
+    console.error("[schema/columns]", err);
+    res.status(500).json({ error: "columns_failed", message: String(err.message) });
+  }
+});
+
+/**
+ * GET /api/schema/preview/:schemaName/:objectName?limit=10
+ * Returns up to 50 live rows from any table or view.
+ * Sidebar uses this for "Load preview" quick action in Explorer.
+ */
+app.get("/api/schema/preview/:schemaName/:objectName", async (req, res) => {
+  const schemaName = sanitizeIdentifier(req.params.schemaName);
+  const objectName = sanitizeIdentifier(req.params.objectName);
+  if (!schemaName || !objectName) {
+    return res.status(400).json({ error: "invalid_name" });
+  }
+  const limit = Math.min(Math.max(parseInt(req.query.limit || "10", 10), 1), 50);
+  try {
+    const pool = await getPool();
+    const request = pool.request();
+    request.input("lim", sql.Int, limit);
+    const result = await request.query(
+      `SELECT TOP (@lim) * FROM [${schemaName}].[${objectName}]`
+    );
+    res.setHeader("X-ERP-Data-Source", "live");
+    res.json(rowsForJson(result.recordset));
+  } catch (err) {
+    console.error("[schema/preview]", err);
+    res.status(500).json({ error: "preview_failed", message: String(err.message) });
+  }
+});
+
+/**
+ * POST /api/query/adaptive
+ * Body: { question: string, tableHint?: "schema.ObjectName" }
+ *
+ * Enhanced AI endpoint: if tableHint is supplied the server fetches live
+ * column metadata for that object and prepends it to the AI context so the
+ * model can answer questions like "SUM of NetAmount", "highest-selling branch",
+ * "top 10 customers" against any table — not just the 31 whitelisted ones.
+ */
+app.post("/api/query/adaptive", async (req, res) => {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey || !String(apiKey).trim()) {
+    return res.status(503).json({
+      error: "openai_not_configured",
+      message: "Set OPENAI_API_KEY on the server",
+    });
+  }
+
+  const question = String(req.body?.question ?? "").trim();
+  if (!question) {
+    return res.status(400).json({ error: "missing_question", message: 'Send JSON { question: "..." }' });
+  }
+  if (question.length > 4000) {
+    return res.status(400).json({ error: "question_too_long", max: 4000 });
+  }
+
+  const tableHint = String(req.body?.tableHint ?? "").trim(); // e.g. "dbo.VwAISalesData"
+  const model = process.env.OPENAI_MODEL || "gpt-4o-mini";
+
+  let pool;
+  try {
+    pool = await getPool();
+  } catch (err) {
+    return res.status(503).json({ error: "db_unavailable", message: String(err.message) });
+  }
+
+  // Start with cached schema catalog
+  let schemaContext = await ensureAiSchemaContext(pool);
+
+  // If a specific table is hinted, load its live columns and put them at top of context
+  if (tableHint) {
+    const parts = tableHint.split(".");
+    if (parts.length === 2) {
+      const sh = sanitizeIdentifier(parts[0].replace(/[\[\]]/g, ""));
+      const tn = sanitizeIdentifier(parts[1].replace(/[\[\]]/g, ""));
+      if (sh && tn) {
+        try {
+          const colResult = await pool
+            .request()
+            .input("sch", sql.NVarChar(128), sh)
+            .input("obj", sql.NVarChar(128), tn)
+            .query(`
+              SELECT COLUMN_NAME, DATA_TYPE, IS_NULLABLE,
+                     CHARACTER_MAXIMUM_LENGTH, NUMERIC_PRECISION, NUMERIC_SCALE
+              FROM INFORMATION_SCHEMA.COLUMNS
+              WHERE TABLE_SCHEMA = @sch AND TABLE_NAME = @obj
+              ORDER BY ORDINAL_POSITION
+            `);
+          if (colResult.recordset.length > 0) {
+            const colLines = colResult.recordset
+              .map((c) => {
+                let dt = c.DATA_TYPE || "unknown";
+                if (c.CHARACTER_MAXIMUM_LENGTH && c.CHARACTER_MAXIMUM_LENGTH > 0)
+                  dt += `(${c.CHARACTER_MAXIMUM_LENGTH === -1 ? "max" : c.CHARACTER_MAXIMUM_LENGTH})`;
+                else if (c.NUMERIC_PRECISION)
+                  dt += `(${c.NUMERIC_PRECISION}${c.NUMERIC_SCALE ? "," + c.NUMERIC_SCALE : ""})`;
+                const nullable = String(c.IS_NULLABLE).toUpperCase() === "YES" ? " nullable" : "";
+                return `  - ${c.COLUMN_NAME} (${dt}${nullable})`;
+              })
+              .join("\n");
+            schemaContext =
+              `FOCUSED TABLE (user is exploring this — use these column names exactly):\n[${sh}].[${tn}]\nColumns:\n${colLines}\n\n---\nFull schema catalog:\n` +
+              schemaContext;
+          }
+        } catch (e) {
+          console.warn("[adaptive] column-hint fetch failed:", e.message);
+        }
+      }
+    }
+  }
+
+  let sqlText;
+  try {
+    sqlText = await nlToSelectSql({
+      apiKey: String(apiKey).trim(),
+      model,
+      question,
+      schemaCatalog: schemaContext,
+    });
+  } catch (err) {
+    if (err.status === 400) {
+      return res.status(400).json({ error: err.code || "bad_request", message: err.message });
+    }
+    if (err.code === "openai_quota_exceeded") {
+      return res.status(429).json({
+        error: "openai_quota_exceeded",
+        message: err.message,
+        billingUrl: "https://platform.openai.com/account/billing",
+      });
+    }
+    if (err.code === "openai_auth_failed") {
+      return res.status(503).json({ error: "openai_auth_failed", message: err.message });
+    }
+    console.error("[adaptive]", err);
+    return res.status(500).json({ error: "ai_generation_failed", message: String(err.message) });
+  }
+
+  try {
+    const result = await pool.request().query(sqlText);
+    const data = rowsForJson(result.recordset);
+    let summary = null;
+    if (adaptiveSummaryEnabled()) {
+      try {
+        summary = await summarizeAdaptiveResult({
+          apiKey: String(apiKey).trim(),
+          model,
+          question,
+          sqlText,
+          rowCount: data.length,
+          sampleRows: data,
+        });
+      } catch (sumErr) {
+        console.warn("[adaptive] plain-English summary skipped:", sumErr.message);
+      }
+    }
+    res.json({
+      sql: sqlText,
+      rowCount: data.length,
+      data,
+      tableHint: tableHint || null,
+      summary,
+    });
+  } catch (err) {
+    console.error("[adaptive] execution failed:", err);
+    res.status(500).json({ error: "query_failed", message: String(err.message), sql: sqlText });
+  }
+});
+
+/* ─────────────────────────────────────────────────────────────
+   END DYNAMIC SCHEMA ENDPOINTS
+   ───────────────────────────────────────────────────────────── */
+
+try {
+  process.stdin.resume();
+} catch (_) {
+  /* ignore */
+}
+
+process.on("beforeExit", (code) => {
+  console.error(
+    "[erp-api] beforeExit code=%s — event loop is empty; server should not exit here.",
+    code
+  );
+});
+
+const server = http.createServer(app);
+
+server.on("error", (err) => {
+  console.error("[erp-api] HTTP server error:", err);
+  process.exit(1);
+});
+
+server.listen(port, "0.0.0.0", () => {
+  server.ref();
+  console.log(`ERP API listening on http://0.0.0.0:${port} (pid ${process.pid})`);
+  console.log(
+    "Leave this window open. Test: http://127.0.0.1:%s/api/health",
+    port
+  );
+});
