@@ -1,19 +1,21 @@
 require("dotenv").config({ quiet: true });
+const path = require("path");
 const http = require("http");
 const express = require("express");
 const sql = require("mssql");
 const cors = require("cors");
+const rootDir = __dirname;
 const {
   DATASET_REGISTRY,
   DATASET_KEYS,
-} = require("./datasets-registry");
+} = require(path.join(rootDir, "datasets-registry"));
 const {
   buildSchemaCatalog,
   nlToSelectSql,
   adaptiveSummaryEnabled,
   summarizeAdaptiveResult,
-} = require("./ai-sql");
-const { buildSchemaDocFromDb } = require("./ai-schema-introspect");
+} = require(path.join(rootDir, "ai-sql"));
+const { buildSchemaDocFromDb } = require(path.join(rootDir, "ai-schema-introspect"));
 const {
   getMirrorUrl,
   isMirrorReadEnabled,
@@ -21,7 +23,16 @@ const {
   loadMirrorSnapshotRows,
   listMirrorSnapshotMeta,
   filterMirrorRows,
-} = require("./mirror-read");
+} = require(path.join(rootDir, "mirror-read"));
+const {
+  getDatasetEntry,
+  getFilterColumns,
+  getFilterMatchMode,
+  sanitizeColumnName,
+  isIsoDate,
+  parseDatasetFilters,
+  buildLikePattern,
+} = require(path.join(rootDir, "filter-query"));
 
 const SCHEMA_CATALOG_FALLBACK = buildSchemaCatalog(DATASET_REGISTRY);
 
@@ -126,15 +137,6 @@ function sanitizeTableName(raw) {
   return s;
 }
 
-/** Single SQL identifier for column names (from env only) */
-function sanitizeColumnName(raw) {
-  const s = String(raw || "").trim();
-  if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,127}$/.test(s)) {
-    return null;
-  }
-  return s;
-}
-
 /** Single SQL identifier (no dots) for schema/object names from URL params */
 function sanitizeIdentifier(raw) {
   const s = String(raw || "").trim().replace(/^\[|\]$/g, "");
@@ -144,51 +146,26 @@ function sanitizeIdentifier(raw) {
   return s;
 }
 
-function getDatasetEntry(datasetKey) {
-  const n = String(datasetKey || "").toLowerCase().trim();
-  return DATASET_REGISTRY.find((r) => r.key === n) || null;
-}
-
-function getFilterColumns(datasetKey) {
-  const e = getDatasetEntry(datasetKey);
-  const p = e && e.filterPrefix;
-  if (!p) {
-    return { date: "", branch: "", status: "" };
-  }
-  return {
-    date: process.env[`${p}_FILTER_DATE_COLUMN`] || "",
-    branch: process.env[`${p}_FILTER_BRANCH_COLUMN`] || "",
-    status: process.env[`${p}_FILTER_STATUS_COLUMN`] || "",
-  };
-}
-
-function isIsoDate(s) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(String(s || "").trim());
-}
-
-function parseFilterQuery(query) {
-  const from = query.from == null ? "" : String(query.from).trim();
-  const to = query.to == null ? "" : String(query.to).trim();
-  const branch = query.branch == null ? "" : String(query.branch).trim();
-  const status = query.status == null ? "" : String(query.status).trim();
-  return { from, to, branch, status };
-}
-
 /**
  * Runs SELECT TOP (@limit) * FROM table [WHERE ...] with parameterized filters.
+ * Query params: from, to (yyyy-mm-dd or dd.mm.yyyy), fy (e.g. FY26 → Apr–Mar India FY),
+ * branch, status, department, category.
  * @throws {Error & { status?: number, code?: string }} on validation errors
  */
 async function runFilteredDatasetQuery(pool, table, datasetKey, limit, query) {
   const dk = String(datasetKey || "").toLowerCase().trim();
   const entry = getDatasetEntry(dk);
   const envPrefix = (entry && entry.filterPrefix) || "DATASET";
+  const prefix = entry && entry.filterPrefix;
 
   const cfg = getFilterColumns(dk);
   const dateCol = sanitizeColumnName(cfg.date);
   const branchCol = sanitizeColumnName(cfg.branch);
   const statusCol = sanitizeColumnName(cfg.status);
+  const deptCol = sanitizeColumnName(cfg.department);
+  const catCol = sanitizeColumnName(cfg.category);
 
-  const { from, to, branch, status } = parseFilterQuery(query);
+  const { from, to, branch, status, department, category } = parseDatasetFilters(query, dk);
 
   if ((from && !to) || (!from && to)) {
     const e = new Error("from_and_to_must_be_used_together");
@@ -198,7 +175,7 @@ async function runFilteredDatasetQuery(pool, table, datasetKey, limit, query) {
   }
   if (from && to) {
     if (!isIsoDate(from) || !isIsoDate(to)) {
-      const e = new Error("from_and_to_must_be_YMD");
+      const e = new Error("from_and_to_must_be_YMD_or_dd_mm_yyyy");
       e.status = 400;
       e.code = "invalid_date_format";
       throw e;
@@ -231,6 +208,24 @@ async function runFilteredDatasetQuery(pool, table, datasetKey, limit, query) {
     }
   }
 
+  if (department) {
+    if (!deptCol) {
+      const e = new Error("department_filter_not_configured");
+      e.status = 400;
+      e.code = "department_filter_not_configured";
+      throw e;
+    }
+  }
+
+  if (category) {
+    if (!catCol) {
+      const e = new Error("category_filter_not_configured");
+      e.status = 400;
+      e.code = "category_filter_not_configured";
+      throw e;
+    }
+  }
+
   const request = pool.request();
   request.input("limit", sql.Int, limit);
 
@@ -243,12 +238,44 @@ async function runFilteredDatasetQuery(pool, table, datasetKey, limit, query) {
     );
   }
   if (branch && branchCol) {
-    request.input("branch", sql.NVarChar(4000), branch);
-    whereParts.push(`CAST([${branchCol}] AS NVARCHAR(4000)) = @branch`);
+    const bMode = prefix ? getFilterMatchMode(prefix, "BRANCH") : "equal";
+    if (bMode === "like") {
+      request.input("branchLike", sql.NVarChar(4000), buildLikePattern(branch));
+      whereParts.push(
+        `CAST([${branchCol}] AS NVARCHAR(4000)) LIKE @branchLike ESCAPE '\\'`
+      );
+    } else {
+      request.input("branch", sql.NVarChar(4000), branch);
+      whereParts.push(`CAST([${branchCol}] AS NVARCHAR(4000)) = @branch`);
+    }
   }
   if (status && statusCol) {
     request.input("status", sql.NVarChar(4000), status);
     whereParts.push(`CAST([${statusCol}] AS NVARCHAR(4000)) = @status`);
+  }
+  if (department && deptCol) {
+    const dMode = prefix ? getFilterMatchMode(prefix, "DEPARTMENT") : "equal";
+    if (dMode === "like") {
+      request.input("deptLike", sql.NVarChar(4000), buildLikePattern(department));
+      whereParts.push(
+        `CAST([${deptCol}] AS NVARCHAR(4000)) LIKE @deptLike ESCAPE '\\'`
+      );
+    } else {
+      request.input("department", sql.NVarChar(4000), department);
+      whereParts.push(`CAST([${deptCol}] AS NVARCHAR(4000)) = @department`);
+    }
+  }
+  if (category && catCol) {
+    const cMode = prefix ? getFilterMatchMode(prefix, "CATEGORY") : "equal";
+    if (cMode === "like") {
+      request.input("catLike", sql.NVarChar(4000), buildLikePattern(category));
+      whereParts.push(
+        `CAST([${catCol}] AS NVARCHAR(4000)) LIKE @catLike ESCAPE '\\'`
+      );
+    } else {
+      request.input("category", sql.NVarChar(4000), category);
+      whereParts.push(`CAST([${catCol}] AS NVARCHAR(4000)) = @category`);
+    }
   }
 
   let sqlText = `SELECT TOP (@limit) * FROM ${table}`;
@@ -321,6 +348,9 @@ function buildConnectorConfig() {
     const dateCol = sanitizeColumnName(cfg.date);
     const branchCol = sanitizeColumnName(cfg.branch);
     const statusCol = sanitizeColumnName(cfg.status);
+    const deptCol = sanitizeColumnName(cfg.department);
+    const catCol = sanitizeColumnName(cfg.category);
+    const p = entry.filterPrefix || "";
     const shortObject = table.includes(".") ? table.split(".").pop() : table;
     datasets.push({
       key: entry.key,
@@ -329,15 +359,33 @@ function buildConnectorConfig() {
       shortName: shortObject,
       filters: {
         date: { enabled: Boolean(dateCol), column: dateCol || null },
-        branch: { enabled: Boolean(branchCol), column: branchCol || null },
+        financialYear: {
+          enabled: Boolean(dateCol),
+          hint: "Apr–Mar (India-style). Use fy=FY26 or set From/To instead.",
+        },
+        branch: {
+          enabled: Boolean(branchCol),
+          column: branchCol || null,
+          match: p ? getFilterMatchMode(p, "BRANCH") : "equal",
+        },
         status: { enabled: Boolean(statusCol), column: statusCol || null },
+        department: {
+          enabled: Boolean(deptCol),
+          column: deptCol || null,
+          match: p ? getFilterMatchMode(p, "DEPARTMENT") : "equal",
+        },
+        category: {
+          enabled: Boolean(catCol),
+          column: catCol || null,
+          match: p ? getFilterMatchMode(p, "CATEGORY") : "equal",
+        },
       },
     });
   }
   return {
     maxLimit: 500,
     datasetCount: datasets.length,
-    dateInputHint: "dd-mm-yyyy or yyyy-mm-dd",
+    dateInputHint: "dd.mm.yyyy, dd-mm-yyyy, or yyyy-mm-dd",
     datasets,
   };
 }

@@ -1,6 +1,9 @@
 /**
  * Whitelist: dataset key → dbo table/view (matches zRetailHQ0 discovery).
- * filterPrefix drives env vars: {PREFIX}_FILTER_DATE_COLUMN, _FILTER_BRANCH_COLUMN, _FILTER_STATUS_COLUMN
+ * filterPrefix drives env vars:
+ *   {PREFIX}_FILTER_DATE_COLUMN, _BRANCH_, _STATUS_, _DEPARTMENT_, _CATEGORY_
+ * Optional: {PREFIX}_FILTER_BRANCH_MATCH=like (same for DEPARTMENT, CATEGORY) for contains-style match.
+ * API query: ?from=&to= (yyyy-mm-dd or dd.mm.yyyy), ?fy=FY26 (India Apr–Mar), ?branch=&department=&category=
  * envOverride: optional process.env key that replaces defaultTable (e.g. SALES_VIEW).
  */
 module.exports.DATASET_REGISTRY = [

@@ -152,6 +152,9 @@ function saveLayoutsList_(list) {
  * @param {string} branch
  * @param {string} status
  * @param {string} [dataSource] - "mirror" or "live" (default live)
+ * @param {string} [fy] - e.g. FY26 (optional financial year; Apr–Mar)
+ * @param {string} [department]
+ * @param {string} [category]
  * @returns {{ ok: boolean, layouts: Array }}
  */
 function saveLayoutFromSidebar(
@@ -162,7 +165,10 @@ function saveLayoutFromSidebar(
   to,
   branch,
   status,
-  dataSource
+  dataSource,
+  fy,
+  department,
+  category
 ) {
   var n = String(name != null ? name : "").trim();
   if (!n) {
@@ -183,6 +189,9 @@ function saveLayoutFromSidebar(
     branch: String(branch != null ? branch : "").trim(),
     status: String(status != null ? status : "").trim(),
     dataSource: dsSrc,
+    fy: String(fy != null ? fy : "").trim(),
+    department: String(department != null ? department : "").trim(),
+    category: String(category != null ? category : "").trim(),
   };
   if (entry.limit > 500) {
     entry.limit = 500;
@@ -225,7 +234,10 @@ function runSavedLayoutById(id) {
         L.to,
         L.branch,
         L.status,
-        L.dataSource === "mirror" ? "mirror" : ""
+        L.dataSource === "mirror" ? "mirror" : "",
+        L.fy,
+        L.department,
+        L.category
       );
     }
   }
@@ -286,7 +298,10 @@ function scheduledErpConnectorRefresh() {
     cfg.branch,
     cfg.status,
     false,
-    cfg.dataSource === "mirror" ? "mirror" : ""
+    cfg.dataSource === "mirror" ? "mirror" : "",
+    cfg.fy,
+    cfg.department,
+    cfg.category
   );
 
   var subject = "ERP Connector — scheduled refresh";
@@ -393,6 +408,9 @@ function enableScheduledRefreshFromSidebar(configJson) {
     to: String(cfg.to != null ? cfg.to : "").trim(),
     branch: String(cfg.branch != null ? cfg.branch : "").trim(),
     status: String(cfg.status != null ? cfg.status : "").trim(),
+    fy: String(cfg.fy != null ? cfg.fy : "").trim(),
+    department: String(cfg.department != null ? cfg.department : "").trim(),
+    category: String(cfg.category != null ? cfg.category : "").trim(),
     dataSource: dsSrc,
     interval: interval,
     dailyHour: dh,
@@ -586,7 +604,7 @@ function getApiBaseUrl_() {
  * Uses 50 rows and no filters when run from the menu (no sidebar).
  */
 function fetchSalesData() {
-  fetchDataset("sales", 50, "", "", "", "");
+  fetchDataset("sales", 50, "", "", "", "", "", "", "", "");
 }
 
 /**
@@ -598,6 +616,9 @@ function fetchSalesData() {
  * @param {string} status
  * @param {boolean} alertOnEmpty - if true, alert and leave sheet unchanged when zero rows
  * @param {string} [dataSource] - "mirror" adds ?source=mirror
+ * @param {string} [fy] - financial year e.g. FY26 (API: Apr–Mar range)
+ * @param {string} [department]
+ * @param {string} [category]
  * @returns {{ rowCount: number, datasetKey: string }}
  */
 function fetchDatasetInternal_(
@@ -608,7 +629,10 @@ function fetchDatasetInternal_(
   branch,
   status,
   alertOnEmpty,
-  dataSource
+  dataSource,
+  fy,
+  department,
+  category
 ) {
   var baseUrl = getApiBaseUrl_();
   if (!baseUrl) {
@@ -643,6 +667,19 @@ function fetchDatasetInternal_(
   }
   if (st) {
     qs.push("status=" + encodeURIComponent(st));
+  }
+
+  var fyV = String(fy != null ? fy : "").trim();
+  if (fyV) {
+    qs.push("fy=" + encodeURIComponent(fyV));
+  }
+  var dep = String(department != null ? department : "").trim();
+  if (dep) {
+    qs.push("department=" + encodeURIComponent(dep));
+  }
+  var cat = String(category != null ? category : "").trim();
+  if (cat) {
+    qs.push("category=" + encodeURIComponent(cat));
   }
 
   var src = String(dataSource != null ? dataSource : "").toLowerCase().trim();
@@ -687,9 +724,23 @@ function fetchDatasetInternal_(
  * @param {string} [branch] - optional; requires server *_FILTER_BRANCH_COLUMN
  * @param {string} [status] - optional; requires server *_FILTER_STATUS_COLUMN
  * @param {string} [dataSource] - pass "mirror" to use ?source=mirror (PostgreSQL snapshots)
+ * @param {string} [fy] - e.g. FY26
+ * @param {string} [department]
+ * @param {string} [category]
  * @returns {{ rowCount: number, datasetKey: string }}
  */
-function fetchDataset(datasetKey, limit, from, to, branch, status, dataSource) {
+function fetchDataset(
+  datasetKey,
+  limit,
+  from,
+  to,
+  branch,
+  status,
+  dataSource,
+  fy,
+  department,
+  category
+) {
   return fetchDatasetInternal_(
     datasetKey,
     limit,
@@ -698,7 +749,10 @@ function fetchDataset(datasetKey, limit, from, to, branch, status, dataSource) {
     branch,
     status,
     true,
-    dataSource
+    dataSource,
+    fy,
+    department,
+    category
   );
 }
 

@@ -471,21 +471,60 @@
 
       <div id="filtersPanel" class="hidden">
         <label>Filters (optional)</label>
+        <div id="filterFyBlock" class="filter-block hidden">
+          <label for="fySelect">Financial year (India: Apr–Mar)</label>
+          <select id="fySelect" aria-label="Financial year">
+            <option value="">— None — use From/To dates below</option>
+            <option value="FY23">FY23 (Apr 2022 – Mar 2023)</option>
+            <option value="FY24">FY24 (Apr 2023 – Mar 2024)</option>
+            <option value="FY25">FY25 (Apr 2024 – Mar 2025)</option>
+            <option value="FY26">FY26 (Apr 2025 – Mar 2026)</option>
+            <option value="FY27">FY27 (Apr 2026 – Mar 2027)</option>
+            <option value="FY28">FY28 (Apr 2027 – Mar 2028)</option>
+          </select>
+          <p class="sub" style="margin-top:4px">If you pick a year, From/To are cleared for this load (API uses fy=…).</p>
+        </div>
         <div id="filterDateBlock" class="filter-block hidden">
           <div class="filter-row">
             <div>
               <label for="dateFrom">From</label>
-              <input type="text" id="dateFrom" placeholder="dd-mm-yyyy" autocomplete="off" />
+              <input type="text" id="dateFrom" placeholder="dd.mm.yyyy" autocomplete="off" />
             </div>
             <div>
               <label for="dateTo">To</label>
-              <input type="text" id="dateTo" placeholder="dd-mm-yyyy" autocomplete="off" />
+              <input type="text" id="dateTo" placeholder="dd.mm.yyyy" autocomplete="off" />
             </div>
           </div>
         </div>
         <div id="filterBranchBlock" class="filter-block hidden">
           <label for="branchFilter">Branch</label>
-          <input type="text" id="branchFilter" placeholder="branch code" autocomplete="off" />
+          <input type="text" id="branchFilter" placeholder="e.g. 01-SE, 02-GK" list="branchSuggestions" autocomplete="off" />
+          <datalist id="branchSuggestions">
+            <option value="01-SE"></option>
+            <option value="02-GK"></option>
+            <option value="03-RG"></option>
+          </datalist>
+        </div>
+        <div id="filterDepartmentBlock" class="filter-block hidden">
+          <label for="departmentFilter">Department</label>
+          <input type="text" id="departmentFilter" placeholder="e.g. Saree, Suit PC, Readymade" list="departmentSuggestions" autocomplete="off" />
+          <datalist id="departmentSuggestions">
+            <option value="Saree"></option>
+            <option value="Suit PC"></option>
+            <option value="Readymade"></option>
+            <option value="Kurta"></option>
+          </datalist>
+        </div>
+        <div id="filterCategoryBlock" class="filter-block hidden">
+          <label for="categoryFilter">Category</label>
+          <input type="text" id="categoryFilter" placeholder="e.g. Emb, Wov, Kur, Spc" list="categorySuggestions" autocomplete="off" />
+          <datalist id="categorySuggestions">
+            <option value="Emb"></option>
+            <option value="Wov"></option>
+            <option value="Kur"></option>
+            <option value="Spc"></option>
+            <option value="Skd"></option>
+          </datalist>
         </div>
         <div id="filterStatusBlock" class="filter-block hidden">
           <label for="statusFilter">Status</label>
@@ -1034,15 +1073,24 @@
         var maxL = cfg.maxLimit || 500;
         var key = document.getElementById("dataset").value;
         var limit = clampLimit_(document.getElementById("rowLimit").value, maxL);
+        var fy = (document.getElementById("fySelect").value || "").trim();
         var from = (document.getElementById("dateFrom").value || "").trim();
         var to = (document.getElementById("dateTo").value || "").trim();
         var branch = (document.getElementById("branchFilter").value || "").trim();
+        var department = (document.getElementById("departmentFilter").value || "").trim();
+        var category = (document.getElementById("categoryFilter").value || "").trim();
         var status = (document.getElementById("statusFilter").value || "").trim();
         var useMirror = document.getElementById("useMirrorData").checked;
         var src = useMirror ? "mirror" : "live";
 
-        if (from) from = normDateInput_(from);
-        if (to)   to   = normDateInput_(to);
+        if (fy) {
+          from = "";
+          to = "";
+        } else {
+          if (from) from = normDateInput_(from);
+          if (to)   to   = normDateInput_(to);
+          fy = "";
+        }
 
         document.getElementById("loadBtn").disabled = true;
         setStatus("Loading " + key + "…", false, true);
@@ -1055,7 +1103,7 @@
             document.getElementById("loadBtn").disabled = false;
             setStatus(err.message || String(err), true);
           })
-          .fetchDataset(key, limit, from, to, branch, status, src);
+          .fetchDataset(key, limit, from, to, branch, status, src, fy, department, category);
       }
 
       function onDatasetChange() {
@@ -1067,12 +1115,22 @@
         document.getElementById("datasetHint").textContent = ds.objectName || "";
 
         var fp = document.getElementById("filtersPanel");
-        var hasAny = (ds.filters && (ds.filters.date.enabled || ds.filters.branch.enabled || ds.filters.status.enabled));
+        var hasAny = (ds.filters && (
+          (ds.filters.date && ds.filters.date.enabled) ||
+          (ds.filters.financialYear && ds.filters.financialYear.enabled) ||
+          (ds.filters.branch && ds.filters.branch.enabled) ||
+          (ds.filters.department && ds.filters.department.enabled) ||
+          (ds.filters.category && ds.filters.category.enabled) ||
+          (ds.filters.status && ds.filters.status.enabled)
+        ));
         fp.classList.toggle("hidden", !hasAny);
         if (hasAny) {
-          toggle_("filterDateBlock", ds.filters.date.enabled);
-          toggle_("filterBranchBlock", ds.filters.branch.enabled);
-          toggle_("filterStatusBlock", ds.filters.status.enabled);
+          toggle_("filterFyBlock", ds.filters.financialYear && ds.filters.financialYear.enabled);
+          toggle_("filterDateBlock", ds.filters.date && ds.filters.date.enabled);
+          toggle_("filterBranchBlock", ds.filters.branch && ds.filters.branch.enabled);
+          toggle_("filterDepartmentBlock", ds.filters.department && ds.filters.department.enabled);
+          toggle_("filterCategoryBlock", ds.filters.category && ds.filters.category.enabled);
+          toggle_("filterStatusBlock", ds.filters.status && ds.filters.status.enabled);
         }
 
         // Mirror checkbox
@@ -1102,8 +1160,8 @@
       }
 
       function normDateInput_(s) {
-        // dd-mm-yyyy → yyyy-mm-dd; already yyyy-mm-dd passes through
-        var m = String(s).match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+        // dd-mm-yyyy, dd.mm.yyyy → yyyy-mm-dd; already yyyy-mm-dd passes through
+        var m = String(s).match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/);
         if (m) return m[3] + "-" + pad2_(m[2]) + "-" + pad2_(m[1]);
         return s;
       }
@@ -1117,16 +1175,23 @@
         var maxL = cfg.maxLimit || 500;
         var key = document.getElementById("dataset").value;
         var limit = clampLimit_(document.getElementById("rowLimit").value, maxL);
-        var from = normDateInput_((document.getElementById("dateFrom").value || "").trim());
-        var to   = normDateInput_((document.getElementById("dateTo").value   || "").trim());
+        var fy = (document.getElementById("fySelect").value || "").trim();
+        var from = (document.getElementById("dateFrom").value || "").trim();
+        var to   = (document.getElementById("dateTo").value   || "").trim();
+        if (fy) { from = ""; to = ""; } else {
+          from = normDateInput_(from);
+          to   = normDateInput_(to);
+        }
         var branch = (document.getElementById("branchFilter").value || "").trim();
+        var department = (document.getElementById("departmentFilter").value || "").trim();
+        var category = (document.getElementById("categoryFilter").value || "").trim();
         var status = (document.getElementById("statusFilter").value || "").trim();
         var src = document.getElementById("useMirrorData").checked ? "mirror" : "live";
         setStatus("Saving layout…", false, true);
         google.script.run
           .withSuccessHandler(function(r) { setStatus("Layout saved.", false); refreshSavedLayouts(); })
           .withFailureHandler(function(err) { setStatus(err.message || String(err), true); })
-          .saveLayoutFromSidebar(name, key, limit, from, to, branch, status, src);
+          .saveLayoutFromSidebar(name, key, limit, from, to, branch, status, src, fy, department, category);
       }
 
       function refreshSavedLayouts() {
@@ -1188,7 +1253,7 @@
             setStatus(err.message || String(err), true);
             document.getElementById("loadBtn").disabled = false;
           })
-          .fetchDataset(datasetKey, limit, "", "", "", "");
+          .fetchDataset(datasetKey, limit, "", "", "", "", "", "", "", "");
       }
 
       /* ══════════════════════════════════════════════════
@@ -1221,9 +1286,16 @@
         var maxL = cfg.maxLimit || 500;
         var key = document.getElementById("dataset").value || "sales";
         var limit = clampLimit_(document.getElementById("rowLimit").value, maxL);
-        var from = normDateInput_((document.getElementById("dateFrom").value || "").trim());
-        var to   = normDateInput_((document.getElementById("dateTo").value || "").trim());
+        var fy = (document.getElementById("fySelect").value || "").trim();
+        var from = (document.getElementById("dateFrom").value || "").trim();
+        var to   = (document.getElementById("dateTo").value || "").trim();
+        if (fy) { from = ""; to = ""; } else {
+          from = normDateInput_(from);
+          to   = normDateInput_(to);
+        }
         var branch = (document.getElementById("branchFilter").value || "").trim();
+        var department = (document.getElementById("departmentFilter").value || "").trim();
+        var category = (document.getElementById("categoryFilter").value || "").trim();
         var status = (document.getElementById("statusFilter").value || "").trim();
         var interval = document.getElementById("scheduleInterval").value;
         var dailyHour = parseInt(document.getElementById("dailyHour").value, 10);
@@ -1237,6 +1309,7 @@
           .enableScheduledRefreshFromSidebar(JSON.stringify({
             datasetKey: key, limit: limit, from: from, to: to,
             branch: branch, status: status, dataSource: src,
+            fy: fy, department: department, category: category,
             interval: interval, dailyHour: dailyHour,
             alertEmail: alertEmail, notifyChat: notifyChat
           }));

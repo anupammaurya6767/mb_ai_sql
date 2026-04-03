@@ -4,7 +4,14 @@
  */
 
 const { Client } = require("pg");
-const { DATASET_REGISTRY } = require("./datasets-registry");
+const {
+  getDatasetEntry,
+  getFilterColumns,
+  getFilterMatchMode,
+  sanitizeColumnName,
+  isIsoDate,
+  parseDatasetFilters,
+} = require("./filter-query");
 
 function getMirrorUrl() {
   const u = String(process.env.MIRROR_DATABASE_URL || "").trim();
@@ -44,44 +51,6 @@ function getMirrorClient() {
   return mirrorClientPromise;
 }
 
-function getDatasetEntry(datasetKey) {
-  const n = String(datasetKey || "").toLowerCase().trim();
-  return DATASET_REGISTRY.find((r) => r.key === n) || null;
-}
-
-function sanitizeColumnName(raw) {
-  const s = String(raw || "").trim();
-  if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,127}$/.test(s)) {
-    return null;
-  }
-  return s;
-}
-
-function getFilterColumns(datasetKey) {
-  const e = getDatasetEntry(datasetKey);
-  const p = e && e.filterPrefix;
-  if (!p) {
-    return { date: "", branch: "", status: "" };
-  }
-  return {
-    date: process.env[`${p}_FILTER_DATE_COLUMN`] || "",
-    branch: process.env[`${p}_FILTER_BRANCH_COLUMN`] || "",
-    status: process.env[`${p}_FILTER_STATUS_COLUMN`] || "",
-  };
-}
-
-function isIsoDate(s) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(String(s || "").trim());
-}
-
-function parseFilterQuery(query) {
-  const from = query.from == null ? "" : String(query.from).trim();
-  const to = query.to == null ? "" : String(query.to).trim();
-  const branch = query.branch == null ? "" : String(query.branch).trim();
-  const status = query.status == null ? "" : String(query.status).trim();
-  return { from, to, branch, status };
-}
-
 /** Normalize cell to yyyy-mm-dd for range compare, or null */
 function cellToYmd(val) {
   if (val == null || val === "") {
@@ -112,15 +81,30 @@ function cellToCompareString(val) {
  * @param {object} query - req.query
  * @returns {{ rows: Array<object>, error?: { status: number, code: string, message: string } }}
  */
+function cellMatchesStringFilter(cellVal, filterVal, mode) {
+  const a = cellToCompareString(cellVal);
+  const b = String(filterVal || "").trim();
+  if (!b) {
+    return true;
+  }
+  if (mode === "like") {
+    return a.toLowerCase().indexOf(b.toLowerCase()) !== -1;
+  }
+  return a === b;
+}
+
 function filterMirrorRows(rows, datasetKey, limit, query) {
   const dk = String(datasetKey || "").toLowerCase().trim();
   const entry = getDatasetEntry(dk);
   const envPrefix = (entry && entry.filterPrefix) || "DATASET";
+  const prefix = entry && entry.filterPrefix;
   const cfg = getFilterColumns(dk);
   const dateCol = sanitizeColumnName(cfg.date);
   const branchCol = sanitizeColumnName(cfg.branch);
   const statusCol = sanitizeColumnName(cfg.status);
-  const { from, to, branch, status } = parseFilterQuery(query);
+  const deptCol = sanitizeColumnName(cfg.department);
+  const catCol = sanitizeColumnName(cfg.category);
+  const { from, to, branch, status, department, category } = parseDatasetFilters(query, dk);
 
   if ((from && !to) || (!from && to)) {
     return {
@@ -178,6 +162,34 @@ function filterMirrorRows(rows, datasetKey, limit, query) {
       };
     }
   }
+  if (department) {
+    if (!deptCol) {
+      return {
+        rows: [],
+        error: {
+          status: 400,
+          code: "department_filter_not_configured",
+          message: "department_filter_not_configured",
+        },
+      };
+    }
+  }
+  if (category) {
+    if (!catCol) {
+      return {
+        rows: [],
+        error: {
+          status: 400,
+          code: "category_filter_not_configured",
+          message: "category_filter_not_configured",
+        },
+      };
+    }
+  }
+
+  const branchMode = prefix ? getFilterMatchMode(prefix, "BRANCH") : "equal";
+  const deptMode = prefix ? getFilterMatchMode(prefix, "DEPARTMENT") : "equal";
+  const catMode = prefix ? getFilterMatchMode(prefix, "CATEGORY") : "equal";
 
   let out = rows.slice();
   if (from && to && dateCol) {
@@ -190,10 +202,16 @@ function filterMirrorRows(rows, datasetKey, limit, query) {
     });
   }
   if (branch && branchCol) {
-    out = out.filter((row) => cellToCompareString(row[branchCol]) === branch);
+    out = out.filter((row) => cellMatchesStringFilter(row[branchCol], branch, branchMode));
   }
   if (status && statusCol) {
     out = out.filter((row) => cellToCompareString(row[statusCol]) === status);
+  }
+  if (department && deptCol) {
+    out = out.filter((row) => cellMatchesStringFilter(row[deptCol], department, deptMode));
+  }
+  if (category && catCol) {
+    out = out.filter((row) => cellMatchesStringFilter(row[catCol], category, catMode));
   }
 
   const cap = Math.min(Math.max(parseInt(String(limit), 10) || 10, 1), 500);
