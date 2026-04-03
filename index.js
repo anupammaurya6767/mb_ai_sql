@@ -10,6 +10,8 @@ const {
 const {
   buildSchemaCatalog,
   nlToSelectSql,
+  adaptiveSummaryEnabled,
+  summarizeAdaptiveResult,
 } = require("./ai-sql");
 const { buildSchemaDocFromDb } = require("./ai-schema-introspect");
 const {
@@ -831,7 +833,28 @@ app.post("/api/query/adaptive", async (req, res) => {
   try {
     const result = await pool.request().query(sqlText);
     const data = rowsForJson(result.recordset);
-    res.json({ sql: sqlText, rowCount: data.length, data, tableHint: tableHint || null });
+    let summary = null;
+    if (adaptiveSummaryEnabled()) {
+      try {
+        summary = await summarizeAdaptiveResult({
+          apiKey: String(apiKey).trim(),
+          model,
+          question,
+          sqlText,
+          rowCount: data.length,
+          sampleRows: data,
+        });
+      } catch (sumErr) {
+        console.warn("[adaptive] plain-English summary skipped:", sumErr.message);
+      }
+    }
+    res.json({
+      sql: sqlText,
+      rowCount: data.length,
+      data,
+      tableHint: tableHint || null,
+      summary,
+    });
   } catch (err) {
     console.error("[adaptive] execution failed:", err);
     res.status(500).json({ error: "query_failed", message: String(err.message), sql: sqlText });

@@ -141,9 +141,60 @@ ${schemaCatalog}`;
   return assertSafeSelectSql(extracted);
 }
 
+function adaptiveSummaryEnabled() {
+  const v = String(process.env.AI_ADAPTIVE_SUMMARY ?? "1").trim().toLowerCase();
+  return v !== "0" && v !== "false" && v !== "no" && v !== "off";
+}
+
+/**
+ * After SQL runs: short conversational explanation for the sidebar (not multi-turn chat).
+ * @param {{ apiKey: string, model?: string, question: string, sqlText: string, rowCount: number, sampleRows: object[] }} opts
+ * @returns {Promise<string|null>}
+ */
+async function summarizeAdaptiveResult({
+  apiKey,
+  model,
+  question,
+  sqlText,
+  rowCount,
+  sampleRows,
+}) {
+  const openai = new OpenAI({ apiKey });
+  const safeSql = String(sqlText || "").slice(0, 1800);
+  const q = String(question || "").slice(0, 2000);
+  const rows = Array.isArray(sampleRows) ? sampleRows : [];
+  const rowsPreview =
+    rowCount === 0
+      ? "No rows returned (empty result set)."
+      : `Sample of returned data (up to 3 rows, JSON, truncated):\n${JSON.stringify(rows.slice(0, 3)).slice(0, 2200)}`;
+
+  const system = `You are a helpful ERP analytics assistant. The user asked a question in plain English. A read-only SQL SELECT was executed.
+
+Write a short, friendly reply (3–6 sentences) in plain English:
+- Summarize what the results mean, or explain that zero rows came back and what that often indicates.
+- If rowCount is 0, suggest 1–2 practical next steps (e.g. try a wider date range, confirm which column holds "business date", check server timezone vs business calendar).
+- Do not show full SQL. Do not invent numbers that are not in the sample.`;
+
+  const userMsg = `User question:\n${q}\n\nRow count: ${rowCount}\n${rowsPreview}\n\nSQL (context only, truncated):\n${safeSql}`;
+
+  const completion = await openai.chat.completions.create({
+    model: model || "gpt-4o-mini",
+    messages: [
+      { role: "system", content: system },
+      { role: "user", content: userMsg },
+    ],
+    temperature: 0.35,
+    max_tokens: 450,
+  });
+  const content = completion.choices[0]?.message?.content?.trim();
+  return content || null;
+}
+
 module.exports = {
   buildSchemaCatalog,
   extractSqlFromLlmText,
   assertSafeSelectSql,
   nlToSelectSql,
+  adaptiveSummaryEnabled,
+  summarizeAdaptiveResult,
 };
