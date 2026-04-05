@@ -1008,4 +1008,15 @@ server.listen(port, "0.0.0.0", () => {
     "Leave this window open. Test: http://127.0.0.1:%s/api/health",
     port
   );
+  if (rbac.rbacEnabled()) {
+    try {
+      const cfg = rbac.loadUsersConfigFresh();
+      const n = (cfg.users || []).length;
+      console.log(`[rbac] ON — ${n} user(s) in users-config.json (emails must match X-User-Email)`);
+    } catch (e) {
+      console.warn("[rbac] users-config.json read failed:", e.message);
+    }
+  } else {
+    console.log("[rbac] off — set RBAC_ENABLED=1 to require X-User-Email");
+  }
 });

@@ -11,6 +11,15 @@ This repository is the **API only** (files at the repo root). Deploy with reposi
 
 The shared secret **`X-API-Key`** (optional env `API_KEY`) is separate: it proves the client is *your* deployment, not *which person* is using it. RBAC answers *which person*.
 
+## Where to add or change users (important)
+
+- **User emails are not Render / `.env` variables.** Do not try to list people in the dashboard “Environment” tab (except `RBAC_ENABLED=1` to turn the feature on).
+- **Source of truth:** the file **`users-config.json`** in this repo (same folder as `index.js`). Each entry is `{ "email": "lowercase@gmail.com", "role": "admin" | "manager" | "viewer" }`.
+- **Typical workflow:** edit `users-config.json` → commit → push → **wait for Render to redeploy** so the running service has the new file.
+- **Alternative:** if your account has the **`admin`** feature, use the sidebar **Admin** tab → **Save users to server** (only works if the host can write `users-config.json`; see “Persistence” below).
+
+If your email is correct in Git but you still get “No role configured”, the live server is almost certainly running an **old deploy** without that file — trigger a manual **Deploy** on Render.
+
 ## Bootstrap (recommended order)
 
 1. Deploy **`users-config.json`** next to `index.js` (repo root) with at least one row in **`users`**:
