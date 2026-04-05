@@ -34,6 +34,7 @@ const {
   buildLikePattern,
 } = require(path.join(rootDir, "filter-query"));
 const rbac = require("./rbac");
+const auth = require("./auth");
 
 const SCHEMA_CATALOG_FALLBACK = buildSchemaCatalog(DATASET_REGISTRY);
 
@@ -393,6 +394,116 @@ function buildConnectorConfig() {
     datasets,
   };
 }
+
+/* ─────────────────────────────────────────────────────────────
+   AUTH ENDPOINTS  (no RBAC middleware — these are public)
+   ───────────────────────────────────────────────────────────── */
+
+/**
+ * POST /api/auth/login
+ * Body: { email: string, password: string }
+ * Returns: { token, email, role, name, features, firstRun }
+ *
+ * firstRun=true means the user logged in via ADMIN_DEFAULT_PASSWORD
+ * (no hash stored yet). The dashboard should prompt for a password change.
+ */
+app.post("/api/auth/login", (req, res) => {
+  if (!rbac.rbacEnabled()) {
+    return res.status(403).json({
+      error: "rbac_disabled",
+      message: "Set RBAC_ENABLED=1 on the server to use dashboard login.",
+    });
+  }
+  const email    = String(req.body?.email    || "").trim().toLowerCase();
+  const password = String(req.body?.password || "").trim();
+  if (!email || !password) {
+    return res.status(400).json({ error: "missing_fields", message: "email and password are required." });
+  }
+  const cfg = rbac.getUsersConfig();
+  const userEntry = (cfg?.users || []).find(
+    (u) => String(u.email || "").trim().toLowerCase() === email
+  );
+  if (!userEntry) {
+    return res.status(401).json({ error: "invalid_credentials", message: "Invalid email or password." });
+  }
+  const { ok, firstRun } = auth.checkUserPassword(password, userEntry);
+  if (!ok) {
+    return res.status(401).json({ error: "invalid_credentials", message: "Invalid email or password." });
+  }
+  const roleDef = cfg.roles?.[userEntry.role];
+  const features = roleDef?.features || [];
+  const datasets  = roleDef?.datasets || "*";
+  const token = auth.generateToken({
+    email:    userEntry.email,
+    role:     userEntry.role,
+    name:     userEntry.name || userEntry.email,
+    features,
+    datasets,
+  });
+  res.json({
+    token,
+    email:    userEntry.email,
+    role:     userEntry.role,
+    name:     userEntry.name || userEntry.email,
+    features,
+    firstRun: !!firstRun,
+  });
+});
+
+/**
+ * POST /api/auth/change-password
+ * Requires valid Bearer JWT.
+ * Body: { currentPassword: string, newPassword: string }
+ */
+app.post("/api/auth/change-password", rbac.rbacMiddleware, (req, res) => {
+  const email       = req.rbac?.email;
+  const currentPwd  = String(req.body?.currentPassword || "").trim();
+  const newPwd      = String(req.body?.newPassword      || "").trim();
+  if (!email || !currentPwd || !newPwd) {
+    return res.status(400).json({ error: "missing_fields", message: "currentPassword and newPassword are required." });
+  }
+  if (newPwd.length < 8) {
+    return res.status(400).json({ error: "weak_password", message: "New password must be at least 8 characters." });
+  }
+  const cfg = rbac.getUsersConfig();
+  const userEntry = (cfg?.users || []).find(
+    (u) => String(u.email || "").trim().toLowerCase() === email.toLowerCase()
+  );
+  if (!userEntry) {
+    return res.status(404).json({ error: "user_not_found" });
+  }
+  const { ok } = auth.checkUserPassword(currentPwd, userEntry);
+  if (!ok) {
+    return res.status(401).json({ error: "wrong_current_password", message: "Current password is incorrect." });
+  }
+  try {
+    rbac.setUserPasswordHash(email, auth.hashPassword(newPwd));
+    res.json({ ok: true, message: "Password changed successfully." });
+  } catch (err) {
+    res.status(500).json({ error: "change_failed", message: String(err.message) });
+  }
+});
+
+/**
+ * POST /api/admin/users/:email/set-password
+ * Admin-only: reset any user's password.
+ */
+app.post("/api/admin/users/:email/set-password", rbac.requireAdminApi, (req, res) => {
+  const targetEmail = decodeURIComponent(req.params.email || "").trim();
+  const newPwd      = String(req.body?.newPassword || "").trim();
+  if (!targetEmail || !newPwd) {
+    return res.status(400).json({ error: "missing_fields" });
+  }
+  if (newPwd.length < 8) {
+    return res.status(400).json({ error: "weak_password", message: "Password must be at least 8 characters." });
+  }
+  try {
+    rbac.setUserPasswordHash(targetEmail, auth.hashPassword(newPwd));
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(400).json({ error: "failed", message: String(err.message) });
+  }
+});
 
 /** No SQL Server query — may list mirror snapshot keys from PostgreSQL when mirror read is enabled */
 app.get("/api/connector-config", async (req, res) => {

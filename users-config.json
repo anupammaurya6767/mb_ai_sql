@@ -13,5 +13,12 @@
       "features": ["data", "explorer"]
     }
   },
-  "users": [{ "email": "ashakarthikeyan24@gmail.com", "role": "admin" }]
+  "users": [
+    {
+      "email": "ashakarthikeyan24@gmail.com",
+      "role": "admin",
+      "name": "Admin",
+      "passwordHash": ""
+    }
+  ]
 }

@@ -1,10 +1,20 @@
 /**
  * Optional RBAC: set RBAC_ENABLED=1 and maintain users-config.json next to this file.
- * Apps Script (and the Chrome extension) should send header X-User-Email with the
- * signed-in Google account. The API key (X-API-Key) remains separate shared-secret auth.
+ *
+ * Two auth flows are supported:
+ *   1. Apps Script / Chrome extension: X-User-Email header (Google account email).
+ *   2. Web dashboard: Authorization: Bearer <JWT> (issued by /api/auth/login).
+ *
+ * The API key (X-API-Key) is a separate, additional shared-secret guard.
  */
 const fs = require("fs");
 const path = require("path");
+// Lazy-load to avoid circular dependency (auth.js loads before rbac in runtime)
+let _auth = null;
+function getAuth() {
+  if (!_auth) _auth = require("./auth");
+  return _auth;
+}
 
 const CONFIG_PATH = path.join(__dirname, "users-config.json");
 
@@ -73,18 +83,42 @@ function getRoleForEmail(email) {
 
 function rbacMiddleware(req, res, next) {
   const p = req.path || "";
-  if (!p.startsWith("/api/") || p === "/api/health") {
+  // Skip RBAC for health and all auth routes (login, change-password)
+  if (!p.startsWith("/api/") || p === "/api/health" || p.startsWith("/api/auth/")) {
     return next();
   }
   if (!rbacEnabled()) {
     return next();
   }
+
+  // ── Path 1: Bearer JWT (web dashboard) ──────────────────────
+  const authHeader = String(req.get("authorization") || req.get("Authorization") || "").trim();
+  if (authHeader.startsWith("Bearer ")) {
+    const token = authHeader.slice(7).trim();
+    const payload = getAuth().verifyToken(token);
+    if (!payload) {
+      return res.status(401).json({
+        error: "invalid_token",
+        message: "JWT is invalid or has expired. Please log in again.",
+      });
+    }
+    req.rbac = {
+      email:    payload.email,
+      roleKey:  payload.role,
+      features: Array.isArray(payload.features) ? payload.features : [],
+      datasets: payload.datasets || "*",
+    };
+    return next();
+  }
+
+  // ── Path 2: X-User-Email header (Apps Script / Chrome extension) ──
   const email = String(req.get("x-user-email") || req.get("X-User-Email") || "").trim();
   if (!email) {
     return res.status(403).json({
       error: "access_denied",
       message:
-        "Missing X-User-Email. The connector must send the signed-in Google user email for access control.",
+        "Missing credentials. Send 'Authorization: Bearer <token>' (dashboard) or " +
+        "'X-User-Email: your@email.com' (Apps Script).",
     });
   }
   const role = getRoleForEmail(email);
@@ -166,10 +200,25 @@ function validateAndReplaceUsers(users) {
   if (!Array.isArray(users)) {
     throw new Error("users must be an array");
   }
-  const cleaned = users.map((u) => ({
-    email: String(u.email || "").trim(),
-    role: String(u.role || "").trim(),
-  }));
+  // Build a lookup of existing users so we can preserve passwordHash when not supplied
+  const existingByEmail = {};
+  for (const u of (cfg.users || [])) {
+    existingByEmail[String(u.email || "").toLowerCase()] = u;
+  }
+
+  const cleaned = users.map((u) => {
+    const email = String(u.email || "").trim();
+    const existing = existingByEmail[email.toLowerCase()] || {};
+    return {
+      email,
+      role:         String(u.role || "").trim(),
+      name:         String(u.name || existing.name || "").trim(),
+      // Preserve existing passwordHash unless caller explicitly supplies a new one
+      passwordHash: u.passwordHash != null
+        ? String(u.passwordHash)
+        : (existing.passwordHash || ""),
+    };
+  });
   for (const u of cleaned) {
     if (!u.email || !u.role) {
       throw new Error("Each user needs a non-empty email and role");
@@ -184,6 +233,23 @@ function validateAndReplaceUsers(users) {
   return cleaned.length;
 }
 
+/**
+ * Update the passwordHash for a single user.
+ * @param {string} email
+ * @param {string} newHash   — already-hashed value from auth.hashPassword()
+ */
+function setUserPasswordHash(email, newHash) {
+  const cfg = loadUsersConfigFresh();
+  const e = String(email || "").trim().toLowerCase();
+  const user = (cfg.users || []).find(
+    (u) => String(u.email || "").trim().toLowerCase() === e
+  );
+  if (!user) throw new Error(`User not found: ${email}`);
+  user.passwordHash = String(newHash);
+  fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2), "utf8");
+  invalidateConfigCache();
+}
+
 module.exports = {
   rbacEnabled,
   rbacMiddleware,
@@ -195,6 +261,7 @@ module.exports = {
   getUsersConfig,
   loadUsersConfigFresh,
   validateAndReplaceUsers,
+  setUserPasswordHash,
   invalidateConfigCache,
   CONFIG_PATH,
 };

@@ -1,0 +1,1099 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>ERP Connector Dashboard</title>
+<!-- Avoid file:// — browsers block cross-frame/file origins. Serve over http, e.g. npx serve . then open /dashboard.html -->
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+  body { font-family: 'Inter', 'Google Sans', system-ui, sans-serif; }
+  .spin { animation: spin 0.7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .fade-in { animation: fadeIn 0.2s ease; }
+  @keyframes fadeIn { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }
+  pre, code, .mono { font-family: 'Cascadia Code', 'Fira Code', ui-monospace, monospace; }
+  ::-webkit-scrollbar { width:5px; height:5px; }
+  ::-webkit-scrollbar-thumb { background:#cbd5e1; border-radius:9px; }
+  .sidebar-item { transition: background 0.12s, color 0.12s; }
+  .data-table { border-collapse: collapse; width: 100%; }
+  .data-table th { background:#f1f5f9; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:#64748b; padding:8px 12px; border-bottom:2px solid #e2e8f0; white-space:nowrap; position:sticky;top:0;z-index:2; }
+  .data-table td { font-size:12px; padding:7px 12px; border-bottom:1px solid #f1f5f9; white-space:nowrap; max-width:220px; overflow:hidden; text-overflow:ellipsis; }
+  .data-table tr:hover td { background:#f8fafc; }
+  .data-table tr:last-child td { border-bottom:none; }
+</style>
+<script>tailwind.config = { theme: { extend: { colors: { brand: '#1a73e8' } } } }</script>
+</head>
+<body class="bg-slate-50 text-slate-800">
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback } = React;
+
+/* ═══════════════════════════════════════════════════════════
+   CONFIGURATION
+═══════════════════════════════════════════════════════════ */
+const DEFAULT_API = "https://mb-ai-sql-v8wk.onrender.com";
+function getApiBase() {
+  return (localStorage.getItem("erp_api_base") || DEFAULT_API).replace(/\/+$/, "");
+}
+/** Same as Apps Script ERP_API_KEY — required on Render if env API_KEY is set. */
+function getApiKey() {
+  return String(localStorage.getItem("erp_api_key") || "").trim();
+}
+
+const AI_SUGGESTIONS = [
+  "Top 10 products by total sales amount",
+  "Sum of net sales grouped by branch",
+  "Highest revenue salesperson this month",
+  "Today's sales transactions",
+  "Low stock items — quantity less than 10",
+  "Top 20 customers by purchase value",
+  "Monthly sales trend — last 6 months",
+  "Branches with zero sales this week",
+  "Purchase report — top 10 vendors",
+  "Average order value by branch",
+];
+
+const ROLE_COLORS = {
+  admin:   "bg-red-100 text-red-700",
+  manager: "bg-blue-100 text-blue-700",
+  viewer:  "bg-slate-100 text-slate-600",
+};
+
+/* ═══════════════════════════════════════════════════════════
+   AUTH STORAGE
+═══════════════════════════════════════════════════════════ */
+const AUTH_KEY = "erp_auth_v2";
+function loadAuth() {
+  try { return JSON.parse(localStorage.getItem(AUTH_KEY) || "null"); } catch { return null; }
+}
+function saveAuth(a) { localStorage.setItem(AUTH_KEY, JSON.stringify(a)); }
+function clearAuth()  { localStorage.removeItem(AUTH_KEY); }
+
+/* ═══════════════════════════════════════════════════════════
+   API HELPER
+═══════════════════════════════════════════════════════════ */
+async function apiFetch(path, { method = "GET", body, token } = {}) {
+  const base = getApiBase();
+  const headers = { "Content-Type": "application/json", "ngrok-skip-browser-warning": "true" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  const k = getApiKey();
+  if (k) headers["X-API-Key"] = k;
+  const opts = { method, headers };
+  if (body) opts.body = JSON.stringify(body);
+  const res = await fetch(base + path, opts);
+  const data = await res.json().catch(() => ({ message: "Non-JSON response" }));
+  if (!res.ok) throw Object.assign(new Error(data.message || `HTTP ${res.status}`), { status: res.status, data });
+  return data;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   REUSABLE COMPONENTS
+═══════════════════════════════════════════════════════════ */
+function Spinner({ size = 16 }) {
+  return <span className="spin inline-block border-2 border-slate-200 rounded-full"
+    style={{ width: size, height: size, borderTopColor: "#1a73e8" }} />;
+}
+
+function Alert({ type = "error", msg, onClose }) {
+  if (!msg) return null;
+  const colors = {
+    error:   "bg-red-50 border-red-200 text-red-700",
+    ok:      "bg-green-50 border-green-200 text-green-700",
+    info:    "bg-blue-50 border-blue-200 text-blue-700",
+    warning: "bg-amber-50 border-amber-200 text-amber-700",
+  };
+  return (
+    <div className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${colors[type]} fade-in`}>
+      <span className="flex-1">{msg}</span>
+      {onClose && <button onClick={onClose} className="opacity-60 hover:opacity-100 ml-1">✕</button>}
+    </div>
+  );
+}
+
+function DataTable({ rows, maxHeight = "400px" }) {
+  if (!rows || !rows.length) return <p className="text-slate-400 text-sm py-4 text-center">No rows returned.</p>;
+  const headers = Object.keys(rows[0]);
+  return (
+    <div className="overflow-auto rounded-lg border border-slate-200" style={{ maxHeight }}>
+      <table className="data-table">
+        <thead>
+          <tr>{headers.map(h => <th key={h}>{h}</th>)}</tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              {headers.map(h => <td key={h} title={String(r[h] ?? "")}>{r[h] === null || r[h] === undefined ? <span className="text-slate-300">—</span> : String(r[h])}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function CopyBtn({ text }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => { navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); };
+  return <button onClick={copy} className="text-xs px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-500">{copied ? "✓ Copied" : "Copy"}</button>;
+}
+
+function ExportCSV({ rows, filename = "export.csv" }) {
+  const exportCSV = () => {
+    if (!rows?.length) return;
+    const headers = Object.keys(rows[0]);
+    const lines = [headers.join(","), ...rows.map(r => headers.map(h => {
+      const v = String(r[h] ?? "").replace(/"/g, '""');
+      return v.includes(",") || v.includes("\n") || v.includes('"') ? `"${v}"` : v;
+    }).join(","))];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a"); a.href = url; a.download = filename; a.click();
+    URL.revokeObjectURL(url);
+  };
+  return <button onClick={exportCSV} className="text-xs px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-500">⬇ CSV</button>;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   LOGIN PAGE
+═══════════════════════════════════════════════════════════ */
+function LoginPage({ onLogin }) {
+  const [email, setEmail]     = useState("");
+  const [password, setPassword] = useState("");
+  const [apiKey, setApiKey]   = useState(() => localStorage.getItem("erp_api_key") || "");
+  const [loading, setLoading] = useState(false);
+  const [error, setError]     = useState("");
+  const [showPwd, setShowPwd] = useState(false);
+
+  async function handleLogin(e) {
+    e.preventDefault();
+    setError(""); setLoading(true);
+    try {
+      if (apiKey.trim()) localStorage.setItem("erp_api_key", apiKey.trim());
+      else localStorage.removeItem("erp_api_key");
+      const data = await apiFetch("/api/auth/login", { method: "POST", body: { email, password } });
+      const session = { token: data.token, email: data.email, role: data.role, name: data.name, features: data.features, firstRun: data.firstRun };
+      saveAuth(session);
+      onLogin(session);
+    } catch (err) {
+      const hint =
+        (err.message || "").indexOf("X-User-Email") !== -1
+          ? " Your Render app is running an old API build. Redeploy the latest GitHub code (rbac skips /api/auth/login). "
+          : "";
+      setError((err.message || "Login failed.") + hint);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-100 to-blue-50 p-4">
+      <div className="w-full max-w-sm bg-white rounded-2xl shadow-xl p-8 fade-in">
+        <div className="flex items-center gap-3 mb-8">
+          <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white font-bold text-lg">E</div>
+          <div>
+            <h1 className="font-bold text-lg text-slate-800 leading-tight">ERP Connector</h1>
+            <p className="text-xs text-slate-400">Business Intelligence Dashboard</p>
+          </div>
+        </div>
+
+        <form onSubmit={handleLogin} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Email address</label>
+            <input type="email" value={email} onChange={e => setEmail(e.target.value)} required
+              className="w-full border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              placeholder="you@company.com" autoComplete="email" autoFocus />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Server API key (optional)</label>
+            <input type="password" value={apiKey} onChange={e => setApiKey(e.target.value)}
+              className="w-full border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              placeholder="Only if Render has API_KEY set — same as Sheets menu" autoComplete="off" />
+            <p className="text-[10px] text-slate-400 mt-1">Stored in this browser only (localStorage).</p>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Password</label>
+            <div className="relative">
+              <input type={showPwd ? "text" : "password"} value={password} onChange={e => setPassword(e.target.value)} required
+                className="w-full border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent pr-10"
+                placeholder="••••••••" autoComplete="current-password" />
+              <button type="button" onClick={() => setShowPwd(!showPwd)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs">{showPwd ? "Hide" : "Show"}</button>
+            </div>
+          </div>
+
+          {error && <Alert type="error" msg={error} onClose={() => setError("")} />}
+
+          <button type="submit" disabled={loading}
+            className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold py-2.5 rounded-lg text-sm flex items-center justify-center gap-2 transition-colors">
+            {loading ? <><Spinner /><span>Signing in…</span></> : "Sign in"}
+          </button>
+        </form>
+
+        <p className="text-center text-xs text-slate-400 mt-6">
+          Default password: <code className="bg-slate-100 px-1 rounded">Admin@1234</code>
+          <br/>Set <code className="bg-slate-100 px-1 rounded">ADMIN_DEFAULT_PASSWORD</code> env var to change.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════
+   CHANGE PASSWORD MODAL
+═══════════════════════════════════════════════════════════ */
+function ChangePasswordModal({ auth, onClose }) {
+  const [cur, setCur]   = useState("");
+  const [nw, setNw]     = useState("");
+  const [nw2, setNw2]   = useState("");
+  const [loading, setLoading] = useState(false);
+  const [msg, setMsg]   = useState(null);
+
+  async function submit(e) {
+    e.preventDefault();
+    if (nw !== nw2) { setMsg({ type: "error", text: "New passwords do not match." }); return; }
+    if (nw.length < 8) { setMsg({ type: "error", text: "Password must be at least 8 characters." }); return; }
+    setLoading(true); setMsg(null);
+    try {
+      await apiFetch("/api/auth/change-password", { method: "POST", token: auth.token,
+        body: { currentPassword: cur, newPassword: nw } });
+      setMsg({ type: "ok", text: "Password changed! Please log in again." });
+      setTimeout(onClose, 2000);
+    } catch (err) {
+      setMsg({ type: "error", text: err.message });
+    } finally { setLoading(false); }
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 fade-in">
+        <h2 className="font-bold text-base mb-4">Change Password</h2>
+        <form onSubmit={submit} className="space-y-3">
+          {[["Current password", cur, setCur], ["New password", nw, setNw], ["Confirm new password", nw2, setNw2]].map(([label, val, setVal]) => (
+            <div key={label}>
+              <label className="block text-xs font-semibold text-slate-500 mb-1">{label}</label>
+              <input type="password" value={val} onChange={e => setVal(e.target.value)} required
+                className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+          ))}
+          {msg && <Alert type={msg.type} msg={msg.text} />}
+          <div className="flex gap-2 pt-1">
+            <button type="submit" disabled={loading}
+              className="flex-1 bg-blue-600 text-white rounded-lg py-2 text-sm font-semibold disabled:opacity-50">
+              {loading ? "Saving…" : "Change password"}
+            </button>
+            <button type="button" onClick={onClose}
+              className="flex-1 border border-slate-200 rounded-lg py-2 text-sm">Cancel</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════
+   EXPLORER PANEL
+═══════════════════════════════════════════════════════════ */
+function ExplorerPanel({ auth, onAskAI }) {
+  const [objects, setObjects]   = useState(null);
+  const [expanded, setExpanded] = useState({});
+  const [cols, setCols]         = useState({});
+  const [filter, setFilter]     = useState("");
+  const [typeFilter, setType]   = useState("all");
+  const [loading, setLoading]   = useState(false);
+  const [err, setErr]           = useState("");
+  const [preview, setPreview]   = useState({ key: null, data: null, loading: false });
+
+  useEffect(() => {
+    setLoading(true);
+    apiFetch("/api/schema/objects", { token: auth.token })
+      .then(d => setObjects(d))
+      .catch(e => setErr(e.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  async function toggleObj(schema, name) {
+    const key = `${schema}.${name}`;
+    setExpanded(prev => ({ ...prev, [key]: !prev[key] }));
+    if (!cols[key]) {
+      try {
+        const data = await apiFetch(`/api/schema/columns/${encodeURIComponent(schema)}/${encodeURIComponent(name)}`, { token: auth.token });
+        setCols(prev => ({ ...prev, [key]: data }));
+      } catch (e) {
+        setCols(prev => ({ ...prev, [key]: [] }));
+      }
+    }
+  }
+
+  async function loadPreview(schema, name) {
+    const key = `${schema}.${name}`;
+    setPreview({ key, data: null, loading: true });
+    try {
+      const data = await apiFetch(`/api/schema/preview/${encodeURIComponent(schema)}/${encodeURIComponent(name)}?limit=15`, { token: auth.token });
+      setPreview({ key, data, loading: false });
+    } catch (e) {
+      setPreview({ key, data: [], loading: false });
+    }
+  }
+
+  function dtClass(dt) {
+    const d = (dt||"").toLowerCase();
+    if (/int|decimal|numeric|float|real|money/.test(d)) return "bg-green-100 text-green-700";
+    if (/date|time/.test(d)) return "bg-blue-100 text-blue-700";
+    if (/char|varchar|text/.test(d)) return "bg-slate-100 text-slate-600";
+    return "bg-purple-100 text-purple-700";
+  }
+
+  const q = filter.toLowerCase();
+  const views  = (objects?.views  || []).filter(o => !q || o.name.toLowerCase().includes(q));
+  const tables = (objects?.tables || []).filter(o => !q || o.name.toLowerCase().includes(q));
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-lg font-bold text-slate-800">Database Explorer</h2>
+        <p className="text-sm text-slate-500">Browse all tables and views in your ERP database.</p>
+      </div>
+
+      <div className="flex gap-2">
+        <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="Search tables & views…"
+          className="flex-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        {["all","views","tables"].map(t => (
+          <button key={t} onClick={() => setType(t)}
+            className={`px-3 py-2 rounded-lg text-xs font-semibold transition-colors ${typeFilter === t ? "bg-blue-600 text-white" : "bg-white border border-slate-200 text-slate-500 hover:bg-slate-50"}`}>
+            {t.charAt(0).toUpperCase() + t.slice(1)}
+          </button>
+        ))}
+      </div>
+
+      {loading && <div className="flex items-center gap-2 text-slate-400 text-sm"><Spinner />Loading schema…</div>}
+      {err && <Alert type="error" msg={err} />}
+
+      {objects && (
+        <div className="space-y-4">
+          {typeFilter !== "tables" && views.length > 0 && (
+            <div>
+              <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">📋 Views ({views.length})</p>
+              {views.map(v => <ObjectCard key={`${v.schema}.${v.name}`} obj={v} type="VIEW" auth={auth} cols={cols} expanded={expanded} onToggle={toggleObj} onPreview={loadPreview} onAskAI={onAskAI} dtClass={dtClass} />)}
+            </div>
+          )}
+          {typeFilter !== "views" && tables.length > 0 && (
+            <div>
+              <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">🗂 Tables ({tables.length})</p>
+              {tables.map(t => <ObjectCard key={`${t.schema}.${t.name}`} obj={t} type="TABLE" auth={auth} cols={cols} expanded={expanded} onToggle={toggleObj} onPreview={loadPreview} onAskAI={onAskAI} dtClass={dtClass} />)}
+            </div>
+          )}
+        </div>
+      )}
+
+      {preview.key && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setPreview({ key: null, data: null, loading: false })}>
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-4xl p-5 fade-in max-h-[80vh] overflow-auto" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-bold text-base">Preview: {preview.key}</h3>
+              <button onClick={() => setPreview({ key: null, data: null, loading: false })} className="text-slate-400 hover:text-slate-700 text-xl">✕</button>
+            </div>
+            {preview.loading ? <div className="flex items-center gap-2 text-slate-400 py-4"><Spinner />Loading…</div>
+              : <DataTable rows={preview.data} maxHeight="500px" />}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ObjectCard({ obj, type, auth, cols, expanded, onToggle, onPreview, onAskAI, dtClass }) {
+  const key = `${obj.schema}.${obj.name}`;
+  const isOpen = !!expanded[key];
+  const colList = cols[key];
+  return (
+    <div className="bg-white border border-slate-200 rounded-xl mb-2 overflow-hidden">
+      <div className="flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-slate-50" onClick={() => onToggle(obj.schema, obj.name)}>
+        <span className="text-base">{type === "VIEW" ? "📋" : "🗂"}</span>
+        <span className="flex-1 font-medium text-sm text-slate-700">{obj.name}</span>
+        <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${type === "VIEW" ? "bg-blue-100 text-blue-600" : "bg-red-100 text-red-600"}`}>{type}</span>
+        <span className={`text-slate-400 text-xs transition-transform ${isOpen ? "rotate-90" : ""}`}>▶</span>
+      </div>
+      {isOpen && (
+        <div className="border-t border-slate-100 px-4 py-3 bg-slate-50">
+          {!colList ? <div className="flex items-center gap-2 text-slate-400 text-xs"><Spinner size={12}/>Loading columns…</div>
+          : colList.length === 0 ? <p className="text-slate-400 text-xs">No columns found.</p>
+          : (
+            <>
+              <table className="w-full text-xs mb-3">
+                <thead><tr className="text-slate-400"><th className="text-left pb-1">Column</th><th className="text-left pb-1">Type</th><th className="text-left pb-1">Nullable</th></tr></thead>
+                <tbody>
+                  {colList.map(c => (
+                    <tr key={c.column_name} className="border-t border-slate-100">
+                      <td className="py-1 font-mono font-medium text-slate-700">{c.column_name}</td>
+                      <td className="py-1"><span className={`px-1.5 py-0.5 rounded text-xs ${dtClass(c.data_type)}`}>{c.data_type}</span></td>
+                      <td className="py-1 text-slate-400">{c.is_nullable === "YES" ? "null" : "not null"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="flex gap-2 flex-wrap">
+                <button onClick={() => onPreview(obj.schema, obj.name)}
+                  className="text-xs px-3 py-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700">📥 Preview 15 rows</button>
+                <button onClick={() => onAskAI(`${obj.schema}.${obj.name}`, obj.name)}
+                  className="text-xs px-3 py-1.5 bg-white border border-slate-200 rounded-lg hover:bg-slate-100">✨ Ask AI about this</button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════
+   AI QUERY PANEL
+═══════════════════════════════════════════════════════════ */
+function AIQueryPanel({ auth, initialContext }) {
+  const [question, setQuestion] = useState("");
+  const [context, setContext]   = useState(initialContext || null); // { table, label }
+  const [loading, setLoading]   = useState(false);
+  const [result, setResult]     = useState(null); // { sql, data, rowCount, summary }
+  const [error, setError]       = useState("");
+  const [totals, setTotals]     = useState(false);
+  const [history, setHistory]   = useState(() => { try { return JSON.parse(localStorage.getItem("erp_ai_history") || "[]"); } catch { return []; } });
+
+  useEffect(() => { if (initialContext) setContext(initialContext); }, [initialContext?.table]);
+
+  function addHistory(q) {
+    const h = [q, ...history.filter(x => x !== q)].slice(0, 10);
+    setHistory(h);
+    localStorage.setItem("erp_ai_history", JSON.stringify(h));
+  }
+
+  async function run(q) {
+    q = (q || question).trim();
+    if (!q) { setError("Enter a question first."); return; }
+    setLoading(true); setError(""); setResult(null);
+    try {
+      const body = { question: q };
+      if (context?.table) body.tableHint = context.table;
+      if (totals) body.includeTotals = true;
+      const data = await apiFetch("/api/query/adaptive", { method: "POST", token: auth.token, body });
+      setResult(data);
+      addHistory(q);
+    } catch (err) {
+      setError(err.message);
+    } finally { setLoading(false); }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-lg font-bold text-slate-800">✨ AI Query</h2>
+        <p className="text-sm text-slate-500">Ask in plain English — the AI builds T-SQL, runs it, and shows results.</p>
+      </div>
+
+      {context && (
+        <div className="flex items-center gap-2 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 text-sm text-blue-700">
+          <span>🔍 Context: <strong>{context.label}</strong></span>
+          <button onClick={() => setContext(null)} className="ml-auto text-blue-400 hover:text-blue-700">✕</button>
+        </div>
+      )}
+
+      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+        <textarea value={question} onChange={e => setQuestion(e.target.value)}
+          onKeyDown={e => { if (e.ctrlKey && e.key === "Enter") run(); }}
+          rows={3} placeholder="e.g. Top 10 products by total sales amount this month…  (Ctrl+Enter to run)"
+          className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none font-mono" />
+
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
+            <input type="checkbox" checked={totals} onChange={e => setTotals(e.target.checked)} className="rounded" />
+            Add totals row
+          </label>
+          <button onClick={() => run()} disabled={loading}
+            className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-5 py-2 rounded-lg text-sm font-semibold flex items-center gap-2">
+            {loading ? <><Spinner size={14}/>Running…</> : "✨ Ask AI"}
+          </button>
+        </div>
+      </div>
+
+      {error && <Alert type="error" msg={error} onClose={() => setError("")} />}
+
+      {result && (
+        <div className="space-y-3 fade-in">
+          {result.summary && (
+            <div className="bg-green-50 border border-green-200 rounded-xl p-4">
+              <p className="text-xs font-semibold text-green-600 mb-1">Plain-English Answer</p>
+              <p className="text-sm text-green-800 whitespace-pre-wrap">{result.summary}</p>
+            </div>
+          )}
+
+          {result.sql && (
+            <div className="bg-slate-900 rounded-xl p-4">
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-xs font-semibold text-slate-400">Generated SQL</p>
+                <CopyBtn text={result.sql} />
+              </div>
+              <pre className="text-xs text-green-400 overflow-auto">{result.sql}</pre>
+            </div>
+          )}
+
+          {result.data && (
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-xs font-semibold text-slate-500">{result.rowCount ?? result.data.length} row(s)</p>
+                <ExportCSV rows={result.data} filename="ai_result.csv" />
+              </div>
+              <DataTable rows={result.data} />
+            </div>
+          )}
+        </div>
+      )}
+
+      <div>
+        <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">💡 Suggestions</p>
+        <div className="flex flex-wrap gap-2">
+          {AI_SUGGESTIONS.map(s => (
+            <button key={s} onClick={() => { setQuestion(s); run(s); }}
+              className="text-xs border border-slate-200 bg-white px-3 py-1.5 rounded-full hover:border-blue-400 hover:text-blue-600 transition-colors">{s.length > 50 ? s.slice(0, 47) + "…" : s}</button>
+          ))}
+        </div>
+      </div>
+
+      {history.length > 0 && (
+        <div>
+          <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">🕐 Recent</p>
+          <div className="flex flex-wrap gap-2">
+            {history.map(h => (
+              <button key={h} onClick={() => { setQuestion(h); run(h); }}
+                className="text-xs border border-slate-200 bg-white px-3 py-1.5 rounded-full hover:border-blue-400 hover:text-blue-600 max-w-xs overflow-hidden text-ellipsis whitespace-nowrap">{h.length > 55 ? h.slice(0, 52) + "…" : h}</button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════
+   DATA PANEL
+═══════════════════════════════════════════════════════════ */
+function DataPanel({ auth }) {
+  const [config, setConfig]     = useState(null);
+  const [dataset, setDataset]   = useState("");
+  const [limit, setLimit]       = useState(100);
+  const [fySelect, setFy]       = useState("");
+  const [dateFrom, setFrom]     = useState("");
+  const [dateTo, setTo]         = useState("");
+  const [branch, setBranch]     = useState("");
+  const [dept, setDept]         = useState("");
+  const [cat, setCat]           = useState("");
+  const [status, setStatus]     = useState("");
+  const [loading, setLoading]   = useState(false);
+  const [result, setResult]     = useState(null);
+  const [error, setError]       = useState("");
+
+  useEffect(() => {
+    apiFetch("/api/connector-config", { token: auth.token })
+      .then(d => { setConfig(d); if (d.datasets?.length) setDataset(d.datasets[0].key); })
+      .catch(e => setError(e.message));
+  }, []);
+
+  const ds = config?.datasets?.find(d => d.key === dataset);
+  const f  = ds?.filters || {};
+
+  async function loadDataset() {
+    setLoading(true); setError(""); setResult(null);
+    const params = new URLSearchParams({ limit });
+    if (fySelect) { params.set("fy", fySelect); }
+    else { if (dateFrom) params.set("from", dateFrom); if (dateTo) params.set("to", dateTo); }
+    if (branch) params.set("branch", branch);
+    if (dept)   params.set("department", dept);
+    if (cat)    params.set("category", cat);
+    if (status) params.set("status", status);
+    try {
+      const data = await apiFetch(`/api/dataset/${encodeURIComponent(dataset)}?${params}`, { token: auth.token });
+      setResult(data);
+    } catch (err) {
+      setError(err.message);
+    } finally { setLoading(false); }
+  }
+
+  const inp = "w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500";
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-lg font-bold text-slate-800">📊 Load Dataset</h2>
+        <p className="text-sm text-slate-500">Load a registered dataset directly from your ERP.</p>
+      </div>
+
+      {error && <Alert type="error" msg={error} onClose={() => setError("")} />}
+
+      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 mb-1">Dataset</label>
+            <select value={dataset} onChange={e => setDataset(e.target.value)} className={inp}>
+              {(config?.datasets || []).map(d => <option key={d.key} value={d.key}>{d.label} — {d.objectName}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 mb-1">Row limit (max 500)</label>
+            <input type="number" value={limit} min={1} max={500} onChange={e => setLimit(+e.target.value)} className={inp} />
+          </div>
+        </div>
+
+        {f.financialYear?.enabled && (
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 mb-1">Financial year (Apr–Mar)</label>
+            <select value={fySelect} onChange={e => setFy(e.target.value)} className={inp}>
+              <option value="">— Use date range below —</option>
+              {["FY23","FY24","FY25","FY26","FY27"].map(y => <option key={y} value={y}>{y}</option>)}
+            </select>
+          </div>
+        )}
+        {f.date?.enabled && !fySelect && (
+          <div className="grid grid-cols-2 gap-3">
+            <div><label className="block text-xs font-semibold text-slate-500 mb-1">From (dd.mm.yyyy)</label><input type="text" value={dateFrom} onChange={e => setFrom(e.target.value)} placeholder="01.04.2025" className={inp} /></div>
+            <div><label className="block text-xs font-semibold text-slate-500 mb-1">To (dd.mm.yyyy)</label><input type="text" value={dateTo} onChange={e => setTo(e.target.value)} placeholder="31.03.2026" className={inp} /></div>
+          </div>
+        )}
+        {f.branch?.enabled && (
+          <div><label className="block text-xs font-semibold text-slate-500 mb-1">Branch</label><input type="text" value={branch} onChange={e => setBranch(e.target.value)} placeholder="e.g. 01-SE" className={inp} /></div>
+        )}
+        {f.department?.enabled && (
+          <div><label className="block text-xs font-semibold text-slate-500 mb-1">Department</label><input type="text" value={dept} onChange={e => setDept(e.target.value)} placeholder="e.g. Saree" className={inp} /></div>
+        )}
+        {f.category?.enabled && (
+          <div><label className="block text-xs font-semibold text-slate-500 mb-1">Category</label><input type="text" value={cat} onChange={e => setCat(e.target.value)} placeholder="e.g. Emb" className={inp} /></div>
+        )}
+        {f.status?.enabled && (
+          <div><label className="block text-xs font-semibold text-slate-500 mb-1">Status</label><input type="text" value={status} onChange={e => setStatus(e.target.value)} className={inp} /></div>
+        )}
+
+        <button onClick={loadDataset} disabled={loading || !dataset}
+          className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold py-2.5 rounded-lg text-sm flex items-center justify-center gap-2">
+          {loading ? <><Spinner size={14}/>Loading…</> : "Load into view"}
+        </button>
+      </div>
+
+      {result && Array.isArray(result) && (
+        <div className="fade-in space-y-2">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold text-slate-500">{result.length} row(s) — {dataset}</p>
+            <ExportCSV rows={result} filename={`${dataset}.csv`} />
+          </div>
+          <DataTable rows={result} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════
+   SCHEDULE PANEL (info + config display)
+═══════════════════════════════════════════════════════════ */
+function SchedulePanel({ auth }) {
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-lg font-bold text-slate-800">⏱ Schedule & Auto-Refresh</h2>
+        <p className="text-sm text-slate-500">Automated refreshes run via the Google Sheets add-on (Apps Script time triggers).</p>
+      </div>
+      <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-800 space-y-2">
+        <p className="font-semibold">ℹ How scheduling works</p>
+        <ul className="list-disc list-inside space-y-1 text-xs">
+          <li>Open the Google Sheet → Extensions → ERP Connector → Open panel</li>
+          <li>Go to the <strong>Schedule</strong> tab</li>
+          <li>Choose interval: Hourly / Every 6 hrs / Every 12 hrs / Daily</li>
+          <li>Click <strong>Enable schedule</strong> — a time trigger runs as your Google account</li>
+          <li>Optionally set an alert email or Google Chat webhook</li>
+        </ul>
+      </div>
+      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-sm">
+        <p className="font-semibold text-slate-700">Server-side scheduled refresh (coming soon)</p>
+        <p className="text-slate-500 text-xs">A future version will support server-side cron jobs so you don't need Google Sheets open. The API server can push refreshed data directly to your spreadsheet via the Sheets API.</p>
+        <div className="inline-flex items-center gap-2 bg-slate-100 rounded-lg px-3 py-2 text-xs text-slate-500">
+          <span>API endpoint:</span>
+          <code className="font-mono text-blue-600">GET /api/dataset/:key</code>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════
+   ADMIN PANEL
+═══════════════════════════════════════════════════════════ */
+function AdminPanel({ auth }) {
+  const [users, setUsers]       = useState([]);
+  const [roles, setRoles]       = useState({});
+  const [loading, setLoading]   = useState(false);
+  const [saving, setSaving]     = useState(false);
+  const [msg, setMsg]           = useState(null);
+  const [showAdd, setShowAdd]   = useState(false);
+  const [pwdModal, setPwdModal] = useState(null); // { email }
+  const [newUser, setNewUser]   = useState({ email: "", name: "", role: "viewer", password: "" });
+
+  async function fetchUsers() {
+    setLoading(true);
+    try {
+      const d = await apiFetch("/api/admin/users", { token: auth.token });
+      setUsers(d.users || []);
+      setRoles(d.roles || {});
+    } catch (e) { setMsg({ type: "error", text: e.message }); }
+    finally { setLoading(false); }
+  }
+
+  useEffect(() => { fetchUsers(); }, []);
+
+  async function saveUsers(updated) {
+    setSaving(true); setMsg(null);
+    try {
+      await apiFetch("/api/admin/users", { method: "POST", token: auth.token,
+        body: { users: updated.map(u => ({ email: u.email, role: u.role, name: u.name || "" })) } });
+      setUsers(updated);
+      setMsg({ type: "ok", text: "Users saved." });
+    } catch (e) { setMsg({ type: "error", text: e.message }); }
+    finally { setSaving(false); }
+  }
+
+  function changeRole(email, role) {
+    setUsers(prev => prev.map(u => u.email === email ? { ...u, role } : u));
+  }
+
+  async function deleteUser(email) {
+    if (!confirm(`Remove user ${email}?`)) return;
+    const updated = users.filter(u => u.email !== email);
+    await saveUsers(updated);
+  }
+
+  async function addUser(e) {
+    e.preventDefault();
+    if (!newUser.email || !newUser.role || !newUser.password) {
+      setMsg({ type: "error", text: "Email, role, and password are required." }); return;
+    }
+    setSaving(true); setMsg(null);
+    try {
+      // 1) Save user list (adds the new user)
+      const updated = [...users, { email: newUser.email, name: newUser.name, role: newUser.role }];
+      await apiFetch("/api/admin/users", { method: "POST", token: auth.token,
+        body: { users: updated.map(u => ({ email: u.email, role: u.role, name: u.name || "" })) } });
+      // 2) Set the password
+      await apiFetch(`/api/admin/users/${encodeURIComponent(newUser.email)}/set-password`, {
+        method: "POST", token: auth.token, body: { newPassword: newUser.password } });
+      setUsers(updated);
+      setShowAdd(false);
+      setNewUser({ email: "", name: "", role: "viewer", password: "" });
+      setMsg({ type: "ok", text: `User ${newUser.email} created.` });
+    } catch (e) { setMsg({ type: "error", text: e.message }); }
+    finally { setSaving(false); }
+  }
+
+  async function resetPassword(targetEmail, newPwd) {
+    if (!newPwd || newPwd.length < 8) { setMsg({ type: "error", text: "Password must be at least 8 chars." }); return; }
+    try {
+      await apiFetch(`/api/admin/users/${encodeURIComponent(targetEmail)}/set-password`, {
+        method: "POST", token: auth.token, body: { newPassword: newPwd } });
+      setPwdModal(null);
+      setMsg({ type: "ok", text: `Password reset for ${targetEmail}.` });
+    } catch (e) { setMsg({ type: "error", text: e.message }); }
+  }
+
+  const roleKeys = Object.keys(roles);
+  const inp = "w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500";
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-lg font-bold text-slate-800">🔑 User Management</h2>
+          <p className="text-sm text-slate-500">Admin-only: manage login credentials and roles.</p>
+        </div>
+        <button onClick={() => setShowAdd(!showAdd)}
+          className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-blue-700">
+          + Add user
+        </button>
+      </div>
+
+      {msg && <Alert type={msg.type} msg={msg.text} onClose={() => setMsg(null)} />}
+
+      {showAdd && (
+        <form onSubmit={addUser} className="bg-white border border-blue-200 rounded-xl p-4 space-y-3 fade-in">
+          <p className="text-sm font-semibold text-slate-700">New user</p>
+          <div className="grid grid-cols-2 gap-3">
+            <div><label className="block text-xs font-semibold text-slate-500 mb-1">Email</label>
+              <input type="email" required value={newUser.email} onChange={e => setNewUser({...newUser, email: e.target.value})} className={inp} placeholder="user@company.com" /></div>
+            <div><label className="block text-xs font-semibold text-slate-500 mb-1">Name</label>
+              <input type="text" value={newUser.name} onChange={e => setNewUser({...newUser, name: e.target.value})} className={inp} placeholder="Full name" /></div>
+            <div><label className="block text-xs font-semibold text-slate-500 mb-1">Role</label>
+              <select value={newUser.role} onChange={e => setNewUser({...newUser, role: e.target.value})} className={inp}>
+                {roleKeys.map(r => <option key={r} value={r}>{r}</option>)}
+              </select></div>
+            <div><label className="block text-xs font-semibold text-slate-500 mb-1">Password</label>
+              <input type="password" required value={newUser.password} onChange={e => setNewUser({...newUser, password: e.target.value})} className={inp} placeholder="Min 8 chars" /></div>
+          </div>
+          <div className="flex gap-2">
+            <button type="submit" disabled={saving} className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50">{saving ? "Creating…" : "Create user"}</button>
+            <button type="button" onClick={() => setShowAdd(false)} className="border border-slate-200 px-4 py-2 rounded-lg text-sm">Cancel</button>
+          </div>
+        </form>
+      )}
+
+      {loading ? <div className="flex items-center gap-2 text-slate-400 text-sm py-4"><Spinner />Loading users…</div> : (
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <table className="w-full text-sm">
+            <thead><tr className="bg-slate-50 text-xs text-slate-500 font-semibold uppercase tracking-wide border-b border-slate-200">
+              <th className="text-left px-4 py-3">Name / Email</th>
+              <th className="text-left px-4 py-3">Role</th>
+              <th className="text-left px-4 py-3">Features</th>
+              <th className="text-left px-4 py-3">Password</th>
+              <th className="px-4 py-3"></th>
+            </tr></thead>
+            <tbody>
+              {users.map(u => {
+                const rf = roles[u.role]?.features || [];
+                return (
+                  <tr key={u.email} className="border-b border-slate-100 last:border-0">
+                    <td className="px-4 py-3">
+                      <p className="font-medium text-slate-800">{u.name || "—"}</p>
+                      <p className="text-xs text-slate-400">{u.email}</p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <select value={u.role} onChange={e => changeRole(u.email, e.target.value)}
+                        className="border border-slate-200 rounded-lg px-2 py-1 text-xs">
+                        {roleKeys.map(r => <option key={r} value={r}>{r}</option>)}
+                      </select>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap gap-1">
+                        {rf.map(feat => <span key={feat} className="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">{feat}</span>)}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={`text-xs px-2 py-0.5 rounded-full ${u.passwordHash ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>
+                        {u.passwordHash ? "Set" : "Not set"}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex gap-2 justify-end">
+                        <button onClick={() => setPwdModal({ email: u.email })}
+                          className="text-xs px-2 py-1 bg-slate-100 hover:bg-slate-200 rounded text-slate-600">Reset pwd</button>
+                        {u.email !== auth.email && (
+                          <button onClick={() => deleteUser(u.email)}
+                            className="text-xs px-2 py-1 bg-red-50 hover:bg-red-100 rounded text-red-600">Remove</button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <div className="px-4 py-3 border-t border-slate-100 flex justify-end">
+            <button onClick={() => saveUsers(users)} disabled={saving}
+              className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50 hover:bg-blue-700">
+              {saving ? "Saving…" : "Save role changes"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <RoleInfo roles={roles} />
+
+      {pwdModal && <ResetPwdModal email={pwdModal.email} onConfirm={resetPassword} onClose={() => setPwdModal(null)} />}
+    </div>
+  );
+}
+
+function RoleInfo({ roles }) {
+  return (
+    <div className="bg-white border border-slate-200 rounded-xl p-4">
+      <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Role definitions (from users-config.json)</p>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {Object.entries(roles).map(([role, def]) => (
+          <div key={role} className="bg-slate-50 rounded-lg p-3">
+            <p className={`inline-block text-xs font-bold px-2 py-0.5 rounded-full mb-2 ${ROLE_COLORS[role] || "bg-slate-200 text-slate-700"}`}>{role}</p>
+            <p className="text-xs text-slate-500 mb-1">Datasets: {def.datasets === "*" ? "All" : (def.datasets || []).join(", ")}</p>
+            <div className="flex flex-wrap gap-1">
+              {(def.features || []).map(f => <span key={f} className="text-xs bg-white border border-slate-200 text-slate-600 px-1.5 py-0.5 rounded">{f}</span>)}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ResetPwdModal({ email, onConfirm, onClose }) {
+  const [pwd, setPwd] = useState("");
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 fade-in">
+        <h3 className="font-bold text-base mb-1">Reset password</h3>
+        <p className="text-xs text-slate-400 mb-4">{email}</p>
+        <input type="password" value={pwd} onChange={e => setPwd(e.target.value)}
+          placeholder="New password (min 8 chars)"
+          className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 mb-4" />
+        <div className="flex gap-2">
+          <button onClick={() => onConfirm(email, pwd)} className="flex-1 bg-blue-600 text-white rounded-lg py-2 text-sm font-semibold">Reset</button>
+          <button onClick={onClose} className="flex-1 border border-slate-200 rounded-lg py-2 text-sm">Cancel</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════
+   SETTINGS PANEL
+═══════════════════════════════════════════════════════════ */
+function SettingsPanel({ auth }) {
+  const [apiUrl, setApiUrl] = useState(getApiBase());
+  const [saved, setSaved]   = useState(false);
+  function save() { localStorage.setItem("erp_api_base", apiUrl.trim().replace(/\/+$/, "")); setSaved(true); setTimeout(() => setSaved(false), 2000); }
+  return (
+    <div className="space-y-4">
+      <h2 className="text-lg font-bold text-slate-800">⚙ Settings</h2>
+      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+        <div>
+          <label className="block text-xs font-semibold text-slate-500 mb-1">API base URL</label>
+          <input type="text" value={apiUrl} onChange={e => setApiUrl(e.target.value)}
+            className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono" />
+          <p className="text-xs text-slate-400 mt-1">Changes apply after you click Save and reload the page.</p>
+        </div>
+        <button onClick={save} className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-blue-700">
+          {saved ? "✓ Saved" : "Save"}
+        </button>
+      </div>
+      <div className="bg-white border border-slate-200 rounded-xl p-4 text-sm space-y-2">
+        <p className="font-semibold text-slate-700">Session info</p>
+        <p className="text-slate-500 text-xs">Logged in as: <strong>{auth.name}</strong> ({auth.email})</p>
+        <p className="text-slate-500 text-xs">Role: <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-bold ${ROLE_COLORS[auth.role] || "bg-slate-100 text-slate-700"}`}>{auth.role}</span></p>
+        <p className="text-slate-500 text-xs">Features: {(auth.features || []).join(", ")}</p>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════
+   DASHBOARD (sidebar + main)
+═══════════════════════════════════════════════════════════ */
+const NAV_ITEMS = [
+  { key: "ai",       label: "AI Query",  icon: "✨", feature: "ai"       },
+  { key: "data",     label: "Data",      icon: "📊", feature: "data"     },
+  { key: "explorer", label: "Explorer",  icon: "🔍", feature: "explorer" },
+  { key: "schedule", label: "Schedule",  icon: "⏱", feature: "schedule" },
+  { key: "admin",    label: "Admin",     icon: "🔑", feature: "admin"    },
+  { key: "settings", label: "Settings",  icon: "⚙", feature: null       },
+];
+
+function Dashboard({ auth, onLogout }) {
+  const [section, setSection]       = useState("ai");
+  const [aiContext, setAiContext]    = useState(null);
+  const [showChangePwd, setChangePwd] = useState(auth.firstRun);
+  const [sidebarOpen, setSidebar]   = useState(true);
+
+  function handleAskAI(table, label) {
+    setAiContext({ table, label });
+    setSection("ai");
+  }
+
+  const features = auth.features || [];
+  const visibleNav = NAV_ITEMS.filter(n => !n.feature || features.includes(n.feature));
+
+  return (
+    <div className="flex h-screen overflow-hidden bg-slate-50">
+      {/* Sidebar */}
+      <aside className={`${sidebarOpen ? "w-56" : "w-14"} flex-shrink-0 bg-white border-r border-slate-200 flex flex-col transition-all duration-200`}>
+        {/* Logo */}
+        <div className="h-14 flex items-center gap-3 px-4 border-b border-slate-100">
+          <div className="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-sm flex-shrink-0">E</div>
+          {sidebarOpen && <span className="font-bold text-slate-800 text-sm">ERP Connect</span>}
+        </div>
+
+        {/* Nav */}
+        <nav className="flex-1 py-3 overflow-y-auto">
+          {visibleNav.map(n => (
+            <button key={n.key} onClick={() => setSection(n.key)}
+              className={`sidebar-item w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium rounded-none
+                ${section === n.key ? "bg-blue-50 text-blue-700 border-r-2 border-blue-600" : "text-slate-600 hover:bg-slate-50 hover:text-slate-800"}`}>
+              <span className="text-base flex-shrink-0">{n.icon}</span>
+              {sidebarOpen && <span>{n.label}</span>}
+            </button>
+          ))}
+        </nav>
+
+        {/* User + logout */}
+        <div className="border-t border-slate-100 p-3">
+          {sidebarOpen ? (
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-slate-700 truncate">{auth.name}</p>
+              <p className="text-xs text-slate-400 truncate">{auth.email}</p>
+              <div className="flex items-center gap-1 mt-1">
+                <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${ROLE_COLORS[auth.role] || "bg-slate-100 text-slate-700"}`}>{auth.role}</span>
+              </div>
+              <div className="flex gap-1 mt-2">
+                <button onClick={() => setChangePwd(true)} className="flex-1 text-xs py-1 border border-slate-200 rounded hover:bg-slate-50">🔒 Pwd</button>
+                <button onClick={() => { clearAuth(); onLogout(); }} className="flex-1 text-xs py-1 border border-slate-200 rounded hover:bg-red-50 hover:text-red-600 hover:border-red-200">Out</button>
+              </div>
+            </div>
+          ) : (
+            <button onClick={() => { clearAuth(); onLogout(); }} className="w-full text-base hover:text-red-500" title="Logout">→</button>
+          )}
+        </div>
+      </aside>
+
+      {/* Main content */}
+      <main className="flex-1 overflow-y-auto">
+        {/* Top bar */}
+        <header className="h-14 bg-white border-b border-slate-200 flex items-center px-5 gap-4 sticky top-0 z-10">
+          <button onClick={() => setSidebar(!sidebarOpen)} className="text-slate-400 hover:text-slate-700 text-lg">☰</button>
+          <span className="font-semibold text-slate-700 text-sm">{NAV_ITEMS.find(n => n.key === section)?.label}</span>
+          <div className="ml-auto flex items-center gap-2 text-xs text-slate-400">
+            <span className="hidden sm:block">{getApiBase()}</span>
+            <span className="w-2 h-2 rounded-full bg-green-400"></span>
+          </div>
+        </header>
+
+        {/* First-run banner */}
+        {auth.firstRun && !showChangePwd && (
+          <div className="bg-amber-50 border-b border-amber-200 px-5 py-3 flex items-center gap-3 text-sm text-amber-800">
+            <span>⚠ You're using the default password. Please change it.</span>
+            <button onClick={() => setChangePwd(true)} className="text-xs bg-amber-600 text-white px-3 py-1 rounded-lg hover:bg-amber-700">Change now</button>
+          </div>
+        )}
+
+        <div className="p-5 max-w-5xl mx-auto">
+          {section === "ai"       && <AIQueryPanel auth={auth} initialContext={aiContext} />}
+          {section === "data"     && <DataPanel auth={auth} />}
+          {section === "explorer" && <ExplorerPanel auth={auth} onAskAI={handleAskAI} />}
+          {section === "schedule" && <SchedulePanel auth={auth} />}
+          {section === "admin"    && features.includes("admin") && <AdminPanel auth={auth} />}
+          {section === "settings" && <SettingsPanel auth={auth} />}
+        </div>
+      </main>
+
+      {showChangePwd && <ChangePasswordModal auth={auth} onClose={() => setChangePwd(false)} />}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════
+   APP ROOT
+═══════════════════════════════════════════════════════════ */
+function App() {
+  const [session, setSession] = useState(loadAuth);
+
+  function handleLogin(s) { setSession(s); }
+  function handleLogout()  { setSession(null); }
+
+  if (!session) return <LoginPage onLogin={handleLogin} />;
+  return <Dashboard auth={session} onLogout={handleLogout} />;
+}
+
+ReactDOM.render(<App />, document.getElementById("root"));
+</script>
+</body>
+</html>
