@@ -99,6 +99,14 @@ app.use((req, res, next) => {
 /** Optional RBAC: X-User-Email + users-config.json when RBAC_ENABLED=1 */
 app.use(rbac.rbacMiddleware);
 
+/** Web dashboard (static HTML next to this file). Not under /api/ — skips API key + RBAC. */
+app.get("/dashboard", (_req, res) => {
+  res.redirect(302, "/dashboard.html");
+});
+app.get("/dashboard.html", (_req, res) => {
+  res.sendFile(path.join(__dirname, "dashboard.html"));
+});
+
 const port = parseInt(process.env.PORT || "3000", 10);
 
 function envTrim(key) {
@@ -1116,7 +1124,8 @@ server.listen(port, "0.0.0.0", () => {
   server.ref();
   console.log(`ERP API listening on http://0.0.0.0:${port} (pid ${process.pid})`);
   console.log(
-    "Leave this window open. Test: http://127.0.0.1:%s/api/health",
+    "Leave this window open. Health: http://127.0.0.1:%s/api/health  Dashboard: http://127.0.0.1:%s/dashboard.html",
+    port,
     port
   );
   if (rbac.rbacEnabled()) {
