@@ -102,7 +102,7 @@ async function main() {
   const mirrorUrl = String(process.env.MIRROR_DATABASE_URL || "").trim();
   if (!mirrorUrl || mirrorUrl.includes("YOUR_PG_HOST")) {
     console.log(
-      "[mirror-sync] Skip: set MIRROR_DATABASE_URL in erp-api/.env (see DOCUMENTS/PLACEHOLDER_VALUES.md)."
+      "[mirror-sync] Skip: set MIRROR_DATABASE_URL in .env (see DOCUMENTS/PLACEHOLDER_VALUES.md)."
     );
     process.exit(0);
   }

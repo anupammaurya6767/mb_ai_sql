@@ -1,10 +1,10 @@
 /**
  * Test SQL Server connectivity using the same env vars as the API (DB_*).
  *
- * Usage (from erp-api folder):
+ * Usage (from repo root):
  *   npm run test:db
  *
- * Set credentials in erp-api/.env (copy from .env.example). Do not commit .env.
+ * Set credentials in .env at repo root (copy from .env.example). Do not commit .env.
  * Optional: DB_ENCRYPT=true if your server requires TLS.
  */
 
@@ -41,7 +41,7 @@ async function main() {
   const cfg = getConfig();
   if (!cfg.server || !cfg.user || cfg.password == null || !cfg.database) {
     console.error(
-      "Missing DB_* in erp-api/.env — need DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME"
+      "Missing DB_* in .env — need DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME"
     );
     process.exit(1);
   }

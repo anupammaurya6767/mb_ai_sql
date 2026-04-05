@@ -1,6 +1,6 @@
 # Admin guide — RBAC and the Admin tab
 
-This GitHub repository tracks **`erp-api/` only**. Deploy the Node service with **root directory = `erp-api`** (Render: Settings → Root Directory → `erp-api`). Run locally: `cd erp-api && npm install && npm start`.
+This repository is the **API only** (files at the repo root). Deploy with repository **root** as the app directory (Render: leave Root Directory empty or `.`). Run locally: `npm install && npm start`.
 
 ## What this does
 
@@ -13,7 +13,7 @@ The shared secret **`X-API-Key`** (optional env `API_KEY`) is separate: it prove
 
 ## Bootstrap (recommended order)
 
-1. Deploy **`users-config.json`** next to `erp-api/index.js` with at least one row in **`users`**:
+1. Deploy **`users-config.json`** next to `index.js` (repo root) with at least one row in **`users`**:
 
    ```json
    "users": [
