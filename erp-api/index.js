@@ -33,6 +33,7 @@ const {
   parseDatasetFilters,
   buildLikePattern,
 } = require(path.join(parentDir, "filter-query"));
+const rbac = require("./rbac");
 
 const SCHEMA_CATALOG_FALLBACK = buildSchemaCatalog(DATASET_REGISTRY);
 
@@ -93,6 +94,9 @@ app.use((req, res, next) => {
   }
   next();
 });
+
+/** Optional RBAC: X-User-Email + users-config.json when RBAC_ENABLED=1 */
+app.use(rbac.rbacMiddleware);
 
 const port = parseInt(process.env.PORT || "3000", 10);
 
@@ -394,6 +398,14 @@ function buildConnectorConfig() {
 app.get("/api/connector-config", async (req, res) => {
   try {
     const base = buildConnectorConfig();
+    if (req.rbac) {
+      base.datasets = rbac.filterDatasets(base.datasets, req.rbac);
+      base.userRole = {
+        email: req.rbac.email,
+        role: req.rbac.roleKey,
+        features: req.rbac.features,
+      };
+    }
     base.mirror = {
       readEnabled: Boolean(isMirrorReadEnabled() && getMirrorUrl()),
       fallbackToLive: mirrorFallbackToLive(),
@@ -440,7 +452,7 @@ app.get("/api/health", async (req, res) => {
 });
 
 /** Snapshot inventory (same auth as other /api routes) */
-app.get("/api/mirror-status", async (req, res) => {
+app.get("/api/mirror-status", rbac.requireFeature("data"), async (req, res) => {
   if (!isMirrorReadEnabled() || !getMirrorUrl()) {
     res.status(403).json({
       error: "mirror_read_disabled",
@@ -461,9 +473,16 @@ app.get("/api/mirror-status", async (req, res) => {
  * GET /api/dataset/:name
  * Names map to views/tables via env whitelist only (see resolveDatasetTable).
  */
-app.get("/api/dataset/:name", async (req, res) => {
+app.get("/api/dataset/:name", rbac.requireFeature("data"), async (req, res) => {
   const limit = parseLimit(req.query);
   const dk = String(req.params.name || "").toLowerCase().trim();
+  if (req.rbac && !rbac.assertDatasetAllowed(req.rbac, dk)) {
+    res.status(403).json({
+      error: "dataset_denied",
+      message: `You do not have access to dataset: ${dk}`,
+    });
+    return;
+  }
   const table = resolveDatasetTable(dk);
   if (!table) {
     res.status(400).json({
@@ -541,7 +560,14 @@ app.get("/api/dataset/:name", async (req, res) => {
 /**
  * Legacy route — same dataset as /api/dataset/sales (sales view by default).
  */
-app.get("/api/sales", async (req, res) => {
+app.get("/api/sales", rbac.requireFeature("data"), async (req, res) => {
+  if (req.rbac && !rbac.assertDatasetAllowed(req.rbac, "sales")) {
+    res.status(403).json({
+      error: "dataset_denied",
+      message: "You do not have access to dataset: sales",
+    });
+    return;
+  }
   const limit = parseLimit(req.query);
   const table = sanitizeTableName(
     process.env.SALES_VIEW || process.env.SALES_TABLE || "dbo.VwAISalesData"
@@ -573,7 +599,7 @@ app.get("/api/sales", async (req, res) => {
  * Body: { "question": "natural language..." }
  * Returns: { sql, rowCount, data } — SELECT only, validated; requires OPENAI_API_KEY.
  */
-app.post("/api/query/ai", async (req, res) => {
+app.post("/api/query/ai", rbac.requireFeature("ai"), async (req, res) => {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey || !String(apiKey).trim()) {
     res.status(503).json({
@@ -684,7 +710,7 @@ app.post("/api/query/ai", async (req, res) => {
  * Returns ALL tables and views visible in INFORMATION_SCHEMA.
  * The sidebar uses this to populate the Explorer tab without any whitelist.
  */
-app.get("/api/schema/objects", async (req, res) => {
+app.get("/api/schema/objects", rbac.requireFeature("explorer"), async (req, res) => {
   try {
     const pool = await getPool();
     const result = await pool.request().query(`
@@ -712,7 +738,7 @@ app.get("/api/schema/objects", async (req, res) => {
  * Returns INFORMATION_SCHEMA.COLUMNS for one table or view.
  * Sidebar uses this when user clicks a DB object in the Explorer.
  */
-app.get("/api/schema/columns/:schemaName/:objectName", async (req, res) => {
+app.get("/api/schema/columns/:schemaName/:objectName", rbac.requireFeature("explorer"), async (req, res) => {
   const schemaName = sanitizeIdentifier(req.params.schemaName);
   const objectName = sanitizeIdentifier(req.params.objectName);
   if (!schemaName || !objectName) {
@@ -749,7 +775,7 @@ app.get("/api/schema/columns/:schemaName/:objectName", async (req, res) => {
  * Returns up to 50 live rows from any table or view.
  * Sidebar uses this for "Load preview" quick action in Explorer.
  */
-app.get("/api/schema/preview/:schemaName/:objectName", async (req, res) => {
+app.get("/api/schema/preview/:schemaName/:objectName", rbac.requireFeature("explorer"), async (req, res) => {
   const schemaName = sanitizeIdentifier(req.params.schemaName);
   const objectName = sanitizeIdentifier(req.params.objectName);
   if (!schemaName || !objectName) {
@@ -780,7 +806,7 @@ app.get("/api/schema/preview/:schemaName/:objectName", async (req, res) => {
  * model can answer questions like "SUM of NetAmount", "highest-selling branch",
  * "top 10 customers" against any table — not just the 31 whitelisted ones.
  */
-app.post("/api/query/adaptive", async (req, res) => {
+app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey || !String(apiKey).trim()) {
     return res.status(503).json({
@@ -906,6 +932,48 @@ app.post("/api/query/adaptive", async (req, res) => {
   } catch (err) {
     console.error("[adaptive] execution failed:", err);
     res.status(500).json({ error: "query_failed", message: String(err.message), sql: sqlText });
+  }
+});
+
+/* ─────────────────────────────────────────────────────────────
+   ADMIN — RBAC user list (requires admin feature + RBAC_ENABLED)
+   ───────────────────────────────────────────────────────────── */
+
+app.get("/api/admin/users", rbac.requireAdminApi, (req, res) => {
+  try {
+    const cfg = rbac.loadUsersConfigFresh();
+    res.json({
+      roles: cfg.roles || {},
+      users: cfg.users || [],
+    });
+  } catch (err) {
+    res.status(500).json({ error: "admin_read_failed", message: String(err.message) });
+  }
+});
+
+app.post("/api/admin/users", rbac.requireAdminApi, (req, res) => {
+  const persist = String(process.env.RBAC_PERSIST || "1").trim().toLowerCase();
+  if (persist === "0" || persist === "false") {
+    res.status(403).json({
+      error: "persist_disabled",
+      message:
+        "RBAC_PERSIST=0: the API will not write users-config.json. Edit the file on the server instead.",
+    });
+    return;
+  }
+  const users = req.body && req.body.users;
+  if (!Array.isArray(users)) {
+    res.status(400).json({
+      error: "invalid_body",
+      message: 'Send JSON: { "users": [ { "email": "user@domain.com", "role": "viewer" } ] }',
+    });
+    return;
+  }
+  try {
+    const savedCount = rbac.validateAndReplaceUsers(users);
+    res.json({ ok: true, savedCount });
+  } catch (err) {
+    res.status(400).json({ error: "validation_failed", message: String(err.message) });
   }
 });
 

@@ -1,0 +1,17 @@
+{
+  "roles": {
+    "admin": {
+      "datasets": "*",
+      "features": ["ai", "data", "schedule", "explorer", "admin"]
+    },
+    "manager": {
+      "datasets": ["sales", "stock", "customers", "branches"],
+      "features": ["ai", "data", "schedule", "explorer"]
+    },
+    "viewer": {
+      "datasets": ["sales", "branches"],
+      "features": ["data", "explorer"]
+    }
+  },
+  "users": [{ "email": "ashakarthikeyan24@gmail.com", "role": "admin" }]
+}

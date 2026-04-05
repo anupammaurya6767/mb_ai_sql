@@ -1,3 +1,7 @@
 node_modules/
 .env
 *.log
+
+# OAuth client downloads (do not commit)
+chrome-extension/client_secret*.json
+chrome-extension/*credentials*.json

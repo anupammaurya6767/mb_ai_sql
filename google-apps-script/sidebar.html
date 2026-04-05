@@ -30,7 +30,7 @@
       /* ── Tab bar ── */
       .tab-bar {
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
+        grid-template-columns: repeat(5, minmax(0, 1fr));
         background: var(--card);
         border-bottom: 2px solid var(--border);
         position: sticky;
@@ -101,7 +101,7 @@
         font-size: 11px;
         line-height: 1.35;
         background: #f1f3f4;
-        min-height: 70px;
+        min-height: 120px;
       }
       .ai-answer-box {
         width: 100%;
@@ -376,6 +376,36 @@
 
       /* ── HR divider ── */
       .divider { border: none; border-top: 1px solid var(--border); margin: 14px 0 12px; }
+
+      .admin-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 11px;
+        margin-bottom: 10px;
+      }
+      .admin-table th, .admin-table td {
+        border: 1px solid var(--border);
+        padding: 6px 8px;
+        text-align: left;
+        vertical-align: middle;
+      }
+      .admin-table th { background: #f1f3f4; color: var(--muted); font-weight: 600; }
+      .admin-table select { margin: 0; font-size: 11px; padding: 4px 6px; }
+      .admin-preview-wrap {
+        overflow: auto;
+        max-height: 260px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--card);
+        margin-top: 8px;
+      }
+      .admin-preview-wrap table { width: 100%; border-collapse: collapse; font-size: 10px; }
+      .admin-preview-wrap th, .admin-preview-wrap td {
+        border-bottom: 1px solid var(--border);
+        padding: 4px 6px;
+        white-space: nowrap;
+      }
+      .admin-preview-wrap th { position: sticky; top: 0; background: #e8f0fe; z-index: 1; }
     </style>
   </head>
   <body>
@@ -387,6 +417,7 @@
       <button onclick="switchTab('ai')" id="tab-btn-ai">✨ AI Query</button>
       <button onclick="switchTab('data')" id="tab-btn-data">📊 Data</button>
       <button onclick="switchTab('schedule')" id="tab-btn-schedule">⏱ Schedule</button>
+      <button onclick="switchTab('admin')" id="tab-btn-admin" style="display:none">⚙ Admin</button>
     </div>
 
     <!-- ═══════════════════════════════════════
@@ -423,13 +454,29 @@
 
       <label for="aiQuestion">Your question</label>
       <textarea id="aiQuestion" rows="3" placeholder="e.g. Show top 10 customers by total sales&#10;Sum of sales by branch this month&#10;Which salesperson has highest revenue?"></textarea>
-      <button type="button" class="primary green-btn" id="aiBtn" onclick="runAdaptiveAi()">
-        ✨ Ask AI → write to sheet
-      </button>
+
+      <label for="aiTargetSheet">Target sheet (optional)</label>
+      <input type="text" id="aiTargetSheet" placeholder="Blank = whichever tab is active" autocomplete="off" list="aiSheetSuggestions" />
+      <datalist id="aiSheetSuggestions"></datalist>
+      <p class="sub" style="margin-top:-6px">Type the exact tab name (e.g. Sheet2, Summary) — case-sensitive. Or just include it in your question: <em>"…write to Sheet2"</em> or <em>"…put on Summary"</em> and the AI will route it automatically.</p>
+
+      <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:12px;color:var(--muted);font-weight:500">
+        <input type="checkbox" id="aiIncludeTotals" />
+        Add totals row (sums numeric columns; first column shows &quot;Total&quot;)
+      </label>
+
+      <p id="sheetLinkHint" class="sub" style="margin-top:-2px;margin-bottom:8px"></p>
+
+      <div class="btn-row">
+        <button type="button" class="primary green-btn" id="aiBtn" onclick="runAdaptiveAi()">
+          ✨ Ask AI → write to sheet
+        </button>
+        <button type="button" class="secondary" id="aiRefreshBtn" onclick="refreshSheetLink()">↻ Refresh</button>
+      </div>
 
       <div id="aiSqlWrap" class="hidden">
         <label>Generated SQL</label>
-        <textarea class="sql-box" id="generatedSql" rows="5" readonly></textarea>
+        <textarea class="sql-box" id="generatedSql" rows="8" readonly></textarea>
       </div>
 
       <div id="aiAnswerWrap" class="hidden">
@@ -460,6 +507,11 @@
 
       <label for="rowLimit">Row limit</label>
       <input type="number" id="rowLimit" min="1" max="500" value="100" aria-label="Row limit" inputmode="numeric" />
+
+      <label for="dataTargetSheet">Target sheet (optional)</label>
+      <input type="text" id="dataTargetSheet" placeholder="Blank = active tab" autocomplete="off" list="dataSheetSuggestions" />
+      <datalist id="dataSheetSuggestions"></datalist>
+      <p class="sub" style="margin-top:-6px">Type the exact tab name (e.g. Sheet2, Sales). Leave blank to write to the currently active tab. Data will refresh back to this same tab.</p>
 
       <div id="mirrorSourceWrap" class="filter-block" style="display:none;margin-bottom:10px">
         <label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;font-weight:500;color:var(--text)">
@@ -532,7 +584,10 @@
         </div>
       </div>
 
-      <button type="button" class="primary" id="loadBtn" onclick="loadData()" disabled>Load into sheet</button>
+      <div class="btn-row">
+        <button type="button" class="primary" id="loadBtn" onclick="loadData()" disabled>Load into sheet</button>
+        <button type="button" class="secondary" id="dataRefreshBtn" onclick="refreshSheetLink()">↻ Refresh</button>
+      </div>
 
       <hr class="divider" />
       <h2 class="section">Saved layouts</h2>
@@ -582,6 +637,45 @@
       <p id="scheduleStatus" class="sub"></p>
     </div>
 
+    <!-- ═══════════════════════════════════════
+         ADMIN TAB (RBAC + query preview)
+    ════════════════════════════════════════ -->
+    <div class="tab-panel" id="panel-admin">
+      <p class="sub" style="margin-top:8px">
+        <strong>Access control</strong> is enforced on the API server when <code style="font-size:10px">RBAC_ENABLED=1</code>.
+        Each user’s Google email must appear below with a role. Dataset and feature access are defined in
+        <code style="font-size:10px">erp-api/users-config.json</code> on the host.
+      </p>
+      <p id="adminRoleHint" class="sub" style="font-size:11px"></p>
+
+      <h2 class="section">Users</h2>
+      <div id="adminUserTableWrap"><p class="sub">Open this tab to load users from the server.</p></div>
+      <label for="adminNewEmail">Add user (Google email)</label>
+      <input type="email" id="adminNewEmail" placeholder="colleague@yourdomain.com" autocomplete="email" />
+      <label for="adminNewRole">Role</label>
+      <select id="adminNewRole"></select>
+      <button type="button" class="secondary" onclick="adminAddUserRow()">Add to list</button>
+      <button type="button" class="primary" onclick="adminSaveUsersToServer()">Save users to server</button>
+      <p id="adminSaveHint" class="sub" style="margin-top:8px">
+        Saving writes <code style="font-size:10px">users-config.json</code> on the API machine. On hosts without a persistent disk (e.g. some PaaS), edit the file in your repo and redeploy, or set <code style="font-size:10px">RBAC_PERSIST=0</code> and manage users only on disk.
+      </p>
+
+      <hr class="divider" />
+      <h2 class="section">Admin query console</h2>
+      <p class="sub">Run adaptive AI and preview rows here (read-only). Use <strong>AI Query</strong> to write results to a tab.</p>
+      <label for="adminPreviewQuestion">Question</label>
+      <textarea id="adminPreviewQuestion" rows="3" placeholder="e.g. Top 10 branches by sales this month"></textarea>
+      <label for="adminPreviewHint">Table hint (optional)</label>
+      <input type="text" id="adminPreviewHint" placeholder="dbo.VwAISalesData" autocomplete="off" />
+      <button type="button" class="primary green-btn" onclick="adminRunAdaptivePreview()">Run preview</button>
+      <label style="margin-top:10px">SQL</label>
+      <textarea class="sql-box" id="adminPreviewSql" rows="5" readonly placeholder="SQL appears after a successful run"></textarea>
+      <label>Summary</label>
+      <div id="adminPreviewSummary" class="ai-answer-box" style="max-height:120px;display:none"></div>
+      <label>Rows</label>
+      <div id="adminPreviewRows" class="admin-preview-wrap"><p class="sub" style="padding:8px">No data yet.</p></div>
+    </div>
+
     <!-- Detailed question modal (overlay inside sidebar) -->
     <div id="aiDetailModal" class="ai-modal-root" aria-hidden="true">
       <div class="ai-modal-backdrop" onclick="closeAiDetailModal()" title="Close"></div>
@@ -593,6 +687,12 @@
         <p class="sub">Be specific: time range (today / this month), metric (total amount, count, max), and grouping (by branch, by product). Uses the same AI + table context as the tab below.</p>
         <label for="aiModalQuestion">Your question</label>
         <textarea id="aiModalQuestion" rows="8" placeholder="Example: For today only — show (1) grand total sales amount, (2) sum by branch, and (3) the single highest-value sale with bill number and customer."></textarea>
+        <label for="aiModalTargetSheet">Target sheet (optional)</label>
+        <input type="text" id="aiModalTargetSheet" placeholder="Blank = active sheet" autocomplete="off" />
+        <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:12px;color:var(--muted);font-weight:500">
+          <input type="checkbox" id="aiModalIncludeTotals" />
+          Add totals row
+        </label>
         <h2 class="section">Starter prompts</h2>
         <div id="aiModalPresets" class="chips ai-modal-chips"></div>
         <button type="button" class="primary green-btn" id="aiModalRunBtn" onclick="runAdaptiveAiFromModal()">
@@ -688,18 +788,224 @@
       var _expFilter = "all";           // "all"|"views"|"tables"
       var _aiContextTable = null;       // e.g. "dbo.VwAISalesData"
       var _aiContextLabel = null;       // display name
+      var _adminUsers = [];             // { email, role } for Admin tab
+      var _adminRoles = {};             // role name → { datasets, features } from API
 
       /* ══════════════════════════════════════════════════
          TAB SWITCHING
       ══════════════════════════════════════════════════ */
       function switchTab(name) {
-        ["explorer","ai","data","schedule"].forEach(function(t) {
-          document.getElementById("panel-" + t).classList.toggle("active", t === name);
-          document.getElementById("tab-btn-" + t).classList.toggle("active", t === name);
+        ["explorer","ai","data","schedule","admin"].forEach(function(t) {
+          var p = document.getElementById("panel-" + t);
+          var b = document.getElementById("tab-btn-" + t);
+          if (p) p.classList.toggle("active", t === name);
+          if (b) b.classList.toggle("active", t === name);
         });
         if (name === "ai") refreshAiHistory();
         if (name === "data") refreshSavedLayouts();
         if (name === "schedule") refreshScheduleStatus();
+        if (name === "admin") loadAdminPanel();
+        if (name === "ai" || name === "data") updateLinkHint();
+      }
+
+      function switchToFirstVisibleTab() {
+        var order = ["explorer", "ai", "data", "schedule", "admin"];
+        for (var i = 0; i < order.length; i++) {
+          var btn = document.getElementById("tab-btn-" + order[i]);
+          if (btn && btn.style.display !== "none") {
+            switchTab(order[i]);
+            return;
+          }
+        }
+      }
+
+      /**
+       * Server sends userRole.features when RBAC_ENABLED=1. Hide tabs the role cannot use.
+       */
+      function applyRbacFromConfig(cfg) {
+        var feats = cfg && cfg.userRole && cfg.userRole.features;
+        var rows = [
+          { id: "explorer", feat: "explorer" },
+          { id: "ai", feat: "ai" },
+          { id: "data", feat: "data" },
+          { id: "schedule", feat: "schedule" },
+          { id: "admin", feat: "admin" }
+        ];
+        var bar = document.querySelector(".tab-bar");
+        if (!feats || !feats.length) {
+          rows.forEach(function(r) {
+            var b = document.getElementById("tab-btn-" + r.id);
+            if (b) b.style.display = "";
+          });
+          if (bar) bar.style.gridTemplateColumns = "repeat(5, minmax(0, 1fr))";
+          return;
+        }
+        rows.forEach(function(r) {
+          var b = document.getElementById("tab-btn-" + r.id);
+          if (!b) return;
+          b.style.display = feats.indexOf(r.feat) >= 0 ? "" : "none";
+        });
+        if (bar) {
+          var n = 0;
+          rows.forEach(function(r) {
+            var b = document.getElementById("tab-btn-" + r.id);
+            if (b && b.style.display !== "none") n++;
+          });
+          bar.style.gridTemplateColumns = "repeat(" + Math.max(n, 1) + ", minmax(0, 1fr))";
+        }
+        switchToFirstVisibleTab();
+      }
+
+      function fillAdminRoleSelect(selEl) {
+        if (!selEl) return;
+        selEl.innerHTML = "";
+        var keys = Object.keys(_adminRoles || {});
+        if (!keys.length) {
+          keys = ["admin", "manager", "viewer"];
+        }
+        keys.forEach(function(k) {
+          var o = document.createElement("option");
+          o.value = k;
+          o.textContent = k;
+          selEl.appendChild(o);
+        });
+      }
+
+      function renderAdminRoleHint() {
+        var el = document.getElementById("adminRoleHint");
+        if (!el) return;
+        var parts = [];
+        Object.keys(_adminRoles || {}).forEach(function(k) {
+          var r = _adminRoles[k];
+          var ds = r.datasets === "*" ? "all datasets" : JSON.stringify(r.datasets || []);
+          var fe = (r.features || []).join(", ");
+          parts.push("<strong>" + sanitizeHtml(k) + "</strong>: " + sanitizeHtml(ds) + " · features: " + sanitizeHtml(fe));
+        });
+        el.innerHTML = parts.length ? parts.join("<br/>") : "Load users to see role definitions from the server.";
+      }
+
+      function renderAdminUserTable() {
+        var wrap = document.getElementById("adminUserTableWrap");
+        if (!wrap) return;
+        if (!_adminUsers.length) {
+          wrap.innerHTML = "<p class='sub'>No users yet. Add at least one admin email, then Save.</p>";
+          return;
+        }
+        var roleKeys = Object.keys(_adminRoles || {});
+        if (!roleKeys.length) roleKeys = ["admin", "manager", "viewer"];
+        var h = "<table class='admin-table'><thead><tr><th>Email</th><th>Role</th><th></th></tr></thead><tbody>";
+        _adminUsers.forEach(function(u, idx) {
+          h += "<tr><td>" + sanitizeHtml(u.email) + "</td><td>";
+          h += "<select data-admin-idx='" + idx + "' onchange='adminOnRoleChange(this)'>";
+          roleKeys.forEach(function(k) {
+            h += "<option value='" + sanitizeHtml(k) + "'" + (u.role === k ? " selected" : "") + ">" + sanitizeHtml(k) + "</option>";
+          });
+          h += "</select></td><td><button type='button' class='secondary' style='padding:4px 8px;margin:0' onclick='adminRemoveUser(" + idx + ")'>Remove</button></td></tr>";
+        });
+        h += "</tbody></table>";
+        wrap.innerHTML = h;
+      }
+
+      function adminOnRoleChange(sel) {
+        var idx = parseInt(sel.getAttribute("data-admin-idx"), 10);
+        if (!isFinite(idx) || !_adminUsers[idx]) return;
+        _adminUsers[idx].role = sel.value;
+      }
+
+      function adminRemoveUser(idx) {
+        _adminUsers.splice(idx, 1);
+        renderAdminUserTable();
+      }
+
+      function adminAddUserRow() {
+        var email = (document.getElementById("adminNewEmail").value || "").trim();
+        var roleSel = document.getElementById("adminNewRole");
+        var role = roleSel ? roleSel.value : "viewer";
+        if (!email) {
+          setStatus("Enter an email address.", true);
+          return;
+        }
+        _adminUsers.push({ email: email, role: role });
+        document.getElementById("adminNewEmail").value = "";
+        renderAdminUserTable();
+      }
+
+      function adminSaveUsersToServer() {
+        setStatus("Saving users…", false, true);
+        var payload = JSON.stringify({ users: _adminUsers });
+        google.script.run
+          .withSuccessHandler(function(res) {
+            setStatus("Saved (" + (res.savedCount != null ? res.savedCount : _adminUsers.length) + " users).", false);
+          })
+          .withFailureHandler(function(err) {
+            setStatus(err.message || String(err), true);
+          })
+          .erpAdminSaveUsers(payload);
+      }
+
+      function loadAdminPanel() {
+        setStatus("Loading admin / roles…", false, true);
+        google.script.run
+          .withSuccessHandler(function(data) {
+            setStatus("", false);
+            _adminRoles = data.roles || {};
+            _adminUsers = (data.users || []).map(function(u) {
+              return { email: String(u.email || "").trim(), role: String(u.role || "viewer").trim() };
+            });
+            fillAdminRoleSelect(document.getElementById("adminNewRole"));
+            renderAdminRoleHint();
+            renderAdminUserTable();
+          })
+          .withFailureHandler(function(err) {
+            setStatus(err.message || String(err), true);
+            document.getElementById("adminUserTableWrap").innerHTML =
+              "<p style='color:var(--err);font-size:12px'>" + sanitizeHtml(err.message || String(err)) + "</p>";
+          })
+          .erpAdminGetUsers();
+      }
+
+      function adminRunAdaptivePreview() {
+        var q = (document.getElementById("adminPreviewQuestion").value || "").trim();
+        var hint = (document.getElementById("adminPreviewHint").value || "").trim();
+        if (!q) {
+          setStatus("Enter a question.", true);
+          return;
+        }
+        setStatus("Running adaptive query…", false, true);
+        google.script.run
+          .withSuccessHandler(function(res) {
+            setStatus("Preview: " + (res.rowCount != null ? res.rowCount : 0) + " rows.", false);
+            document.getElementById("adminPreviewSql").value = res.sql || "";
+            var sumEl = document.getElementById("adminPreviewSummary");
+            if (res.summary) {
+              sumEl.style.display = "block";
+              sumEl.textContent = res.summary;
+            } else {
+              sumEl.style.display = "none";
+              sumEl.textContent = "";
+            }
+            var data = res.data || [];
+            var host = document.getElementById("adminPreviewRows");
+            if (!data.length) {
+              host.innerHTML = "<p class='sub' style='padding:8px'>(No rows)</p>";
+              return;
+            }
+            var keys = Object.keys(data[0]);
+            var th = keys.map(function(k) { return "<th>" + sanitizeHtml(k) + "</th>"; }).join("");
+            var trs = data.slice(0, 200).map(function(row) {
+              return "<tr>" + keys.map(function(k) {
+                var v = row[k];
+                var s = v == null ? "" : String(v);
+                return "<td>" + sanitizeHtml(s) + "</td>";
+              }).join("") + "</tr>";
+            }).join("");
+            var more = data.length > 200 ? "<p class='sub' style='padding:6px'>Showing first 200 of " + data.length + " rows.</p>" : "";
+            host.innerHTML = "<table><thead><tr>" + th + "</tr></thead><tbody>" + trs + "</tbody></table>" + more;
+          })
+          .withFailureHandler(function(err) {
+            setStatus(err.message || String(err), true);
+          })
+          .runAdaptiveQueryPreviewOnly(q, hint);
       }
 
       /* ══════════════════════════════════════════════════
@@ -903,6 +1209,50 @@
       }
 
       /* ══════════════════════════════════════════════════
+         SHEET LINK (refresh)
+      ══════════════════════════════════════════════════ */
+      function updateLinkHint() {
+        google.script.run
+          .withSuccessHandler(function(s) {
+            var el = document.getElementById("sheetLinkHint");
+            if (!el) return;
+            if (!s || !s.linked) {
+              el.textContent =
+                "No refresh link on this tab yet — run Load data or Ask AI here first.";
+            } else {
+              el.textContent =
+                "↻ Refresh will re-run " +
+                (s.kind === "dataset" ? "dataset load" : "last AI query") +
+                ' on "' +
+                s.sheetName +
+                '".';
+            }
+          })
+          .withFailureHandler(function() {})
+          .getSheetLinkSummary();
+      }
+
+      function refreshSheetLink() {
+        setStatus("Refreshing linked data…", false, true);
+        google.script.run
+          .withSuccessHandler(function(r) {
+            updateLinkHint();
+            var n = r && r.rowCount != null ? r.rowCount : "";
+            var sheet = r && r.sheetName ? " → " + r.sheetName : "";
+            setStatus(
+              "Refreshed" +
+                (n !== "" ? " — " + n + " row(s)" : "") +
+                (sheet ? sheet : ""),
+              false
+            );
+          })
+          .withFailureHandler(function(err) {
+            setStatus(err.message || String(err), true);
+          })
+          .refreshLinkedSheet();
+      }
+
+      /* ══════════════════════════════════════════════════
          AI TAB
       ══════════════════════════════════════════════════ */
       function setAiContext(table, label) {
@@ -941,6 +1291,10 @@
         document.getElementById("aiSqlWrap").classList.add("hidden");
         document.getElementById("aiAnswerWrap").classList.add("hidden");
         document.getElementById("aiAnswerText").textContent = "";
+        var tsEl = document.getElementById("aiTargetSheet");
+        var ts = tsEl ? String(tsEl.value || "").trim() : "";
+        var incEl = document.getElementById("aiIncludeTotals");
+        var inc = incEl ? incEl.checked : false;
         google.script.run
           .withSuccessHandler(function(r) {
             setAiButtonsDisabled_(false);
@@ -963,15 +1317,21 @@
                 ? sum
                   ? "0 rows written (sheet may be empty — see Plain-English answer)"
                   : "0 rows written (sheet may be empty)"
-                : r.rowCount + " row(s) written to sheet";
-            setStatus("Done — " + rowMsg + (r.chartInserted ? " + chart inserted" : ""), false);
+                : r.rowCount + " row(s) written";
+            var dest =
+              r && r.sheetName ? ' to "' + r.sheetName + '"' : "";
+            setStatus(
+              "Done — " + rowMsg + dest + (r.chartInserted ? " + chart" : ""),
+              false
+            );
             refreshAiHistory();
+            updateLinkHint();
           })
           .withFailureHandler(function(err) {
             setAiButtonsDisabled_(false);
             setStatus(err.message || String(err), true);
           })
-          .runAdaptiveQuery(q, _aiContextTable || "");
+          .runAdaptiveQuery(q, _aiContextTable || "", ts, inc);
       }
 
       function runAdaptiveAi() {
@@ -984,6 +1344,12 @@
         var mainQ = (document.getElementById("aiQuestion").value || "").trim();
         var box = document.getElementById("aiModalQuestion");
         if (!box.value.trim() && mainQ) box.value = mainQ;
+        var mts = document.getElementById("aiModalTargetSheet");
+        var ts = document.getElementById("aiTargetSheet");
+        if (mts && ts) mts.value = ts.value || "";
+        var mit = document.getElementById("aiModalIncludeTotals");
+        var it = document.getElementById("aiIncludeTotals");
+        if (mit && it) mit.checked = it.checked;
         modal.classList.add("open");
         modal.setAttribute("aria-hidden", "false");
         renderAiModalPresets();
@@ -998,6 +1364,12 @@
 
       function runAdaptiveAiFromModal() {
         var q = (document.getElementById("aiModalQuestion").value || "").trim();
+        var mts = document.getElementById("aiModalTargetSheet");
+        var ts = document.getElementById("aiTargetSheet");
+        if (mts && ts) ts.value = mts.value || "";
+        var mit = document.getElementById("aiModalIncludeTotals");
+        var it = document.getElementById("aiIncludeTotals");
+        if (mit && it) it.checked = mit.checked;
         runAdaptiveAiWithQuestion(q, { closeModal: true });
       }
 
@@ -1073,37 +1445,34 @@
         var maxL = cfg.maxLimit || 500;
         var key = document.getElementById("dataset").value;
         var limit = clampLimit_(document.getElementById("rowLimit").value, maxL);
-        var fy = (document.getElementById("fySelect").value || "").trim();
-        var from = (document.getElementById("dateFrom").value || "").trim();
-        var to = (document.getElementById("dateTo").value || "").trim();
-        var branch = (document.getElementById("branchFilter").value || "").trim();
-        var department = (document.getElementById("departmentFilter").value || "").trim();
-        var category = (document.getElementById("categoryFilter").value || "").trim();
-        var status = (document.getElementById("statusFilter").value || "").trim();
+        var eff = getEffectiveDatasetFilters_(key);
+        var fy = eff.fy;
+        var from = eff.from;
+        var to = eff.to;
+        var branch = eff.branch;
+        var department = eff.department;
+        var category = eff.category;
+        var status = eff.status;
         var useMirror = document.getElementById("useMirrorData").checked;
         var src = useMirror ? "mirror" : "live";
-
-        if (fy) {
-          from = "";
-          to = "";
-        } else {
-          if (from) from = normDateInput_(from);
-          if (to)   to   = normDateInput_(to);
-          fy = "";
-        }
+        // NEW: pass target sheet (blank = active tab)
+        var dataTargetEl = document.getElementById("dataTargetSheet");
+        var dataTarget = dataTargetEl ? String(dataTargetEl.value || "").trim() : "";
 
         document.getElementById("loadBtn").disabled = true;
-        setStatus("Loading " + key + "…", false, true);
+        setStatus("Loading " + key + (dataTarget ? " → " + dataTarget : "") + "…", false, true);
         google.script.run
           .withSuccessHandler(function(r) {
             document.getElementById("loadBtn").disabled = false;
-            setStatus("Loaded " + r.rowCount + " row(s) — dataset: " + r.datasetKey, false);
+            var dest = r.sheetName ? ' → "' + r.sheetName + '"' : "";
+            setStatus("Loaded " + r.rowCount + " row(s) — dataset: " + r.datasetKey + dest, false);
+            updateLinkHint();
           })
           .withFailureHandler(function(err) {
             document.getElementById("loadBtn").disabled = false;
             setStatus(err.message || String(err), true);
           })
-          .fetchDataset(key, limit, from, to, branch, status, src, fy, department, category);
+          .fetchDataset(key, limit, from, to, branch, status, src, fy, department, category, dataTarget);
       }
 
       function onDatasetChange() {
@@ -1167,6 +1536,38 @@
       }
       function pad2_(n) { return String(n).length === 1 ? "0" + n : String(n); }
 
+      /**
+       * Ignore FY / From–To / branch / … when that filter is not enabled for the dataset
+       * in connector-config (prevents stale FY after switching from Sales to a view with no date column).
+       */
+      function getEffectiveDatasetFilters_(datasetKey) {
+        var cfg = _connectorConfig || {};
+        var ds = (cfg.datasets || []).find(function(d) { return d.key === datasetKey; });
+        var f = (ds && ds.filters) || {};
+        var fy = (document.getElementById("fySelect").value || "").trim();
+        var from = (document.getElementById("dateFrom").value || "").trim();
+        var to = (document.getElementById("dateTo").value || "").trim();
+        var branch = (document.getElementById("branchFilter").value || "").trim();
+        var department = (document.getElementById("departmentFilter").value || "").trim();
+        var category = (document.getElementById("categoryFilter").value || "").trim();
+        var status = (document.getElementById("statusFilter").value || "").trim();
+        if (!f.financialYear || !f.financialYear.enabled) fy = "";
+        if (!f.date || !f.date.enabled) { from = ""; to = ""; }
+        if (!f.branch || !f.branch.enabled) branch = "";
+        if (!f.department || !f.department.enabled) department = "";
+        if (!f.category || !f.category.enabled) category = "";
+        if (!f.status || !f.status.enabled) status = "";
+        if (fy) {
+          from = "";
+          to = "";
+        } else {
+          if (from) from = normDateInput_(from);
+          if (to)   to   = normDateInput_(to);
+          fy = "";
+        }
+        return { fy: fy, from: from, to: to, branch: branch, department: department, category: category, status: status };
+      }
+
       /* Saved layouts */
       function saveCurrentLayout() {
         var name = (document.getElementById("layoutName").value || "").trim();
@@ -1175,23 +1576,13 @@
         var maxL = cfg.maxLimit || 500;
         var key = document.getElementById("dataset").value;
         var limit = clampLimit_(document.getElementById("rowLimit").value, maxL);
-        var fy = (document.getElementById("fySelect").value || "").trim();
-        var from = (document.getElementById("dateFrom").value || "").trim();
-        var to   = (document.getElementById("dateTo").value   || "").trim();
-        if (fy) { from = ""; to = ""; } else {
-          from = normDateInput_(from);
-          to   = normDateInput_(to);
-        }
-        var branch = (document.getElementById("branchFilter").value || "").trim();
-        var department = (document.getElementById("departmentFilter").value || "").trim();
-        var category = (document.getElementById("categoryFilter").value || "").trim();
-        var status = (document.getElementById("statusFilter").value || "").trim();
+        var eff = getEffectiveDatasetFilters_(key);
         var src = document.getElementById("useMirrorData").checked ? "mirror" : "live";
         setStatus("Saving layout…", false, true);
         google.script.run
           .withSuccessHandler(function(r) { setStatus("Layout saved.", false); refreshSavedLayouts(); })
           .withFailureHandler(function(err) { setStatus(err.message || String(err), true); })
-          .saveLayoutFromSidebar(name, key, limit, from, to, branch, status, src, fy, department, category);
+          .saveLayoutFromSidebar(name, key, limit, eff.from, eff.to, eff.branch, eff.status, src, eff.fy, eff.department, eff.category);
       }
 
       function refreshSavedLayouts() {
@@ -1215,7 +1606,10 @@
       function runLayout(id) {
         setStatus("Running layout…", false, true);
         google.script.run
-          .withSuccessHandler(function(r) { setStatus("Loaded " + r.rowCount + " row(s).", false); })
+          .withSuccessHandler(function(r) {
+            setStatus("Loaded " + r.rowCount + " row(s).", false);
+            updateLinkHint();
+          })
           .withFailureHandler(function(err) { setStatus(err.message || String(err), true); })
           .runSavedLayoutById(id);
       }
@@ -1248,6 +1642,7 @@
           .withSuccessHandler(function() {
             setStatus("Report loaded.", false);
             document.getElementById("loadBtn").disabled = false;
+            updateLinkHint();
           })
           .withFailureHandler(function(err) {
             setStatus(err.message || String(err), true);
@@ -1286,17 +1681,7 @@
         var maxL = cfg.maxLimit || 500;
         var key = document.getElementById("dataset").value || "sales";
         var limit = clampLimit_(document.getElementById("rowLimit").value, maxL);
-        var fy = (document.getElementById("fySelect").value || "").trim();
-        var from = (document.getElementById("dateFrom").value || "").trim();
-        var to   = (document.getElementById("dateTo").value || "").trim();
-        if (fy) { from = ""; to = ""; } else {
-          from = normDateInput_(from);
-          to   = normDateInput_(to);
-        }
-        var branch = (document.getElementById("branchFilter").value || "").trim();
-        var department = (document.getElementById("departmentFilter").value || "").trim();
-        var category = (document.getElementById("categoryFilter").value || "").trim();
-        var status = (document.getElementById("statusFilter").value || "").trim();
+        var eff = getEffectiveDatasetFilters_(key);
         var interval = document.getElementById("scheduleInterval").value;
         var dailyHour = parseInt(document.getElementById("dailyHour").value, 10);
         var alertEmail = (document.getElementById("alertEmail").value || "").trim();
@@ -1307,9 +1692,9 @@
           .withSuccessHandler(function() { setStatus("Schedule enabled.", false); refreshScheduleStatus(); })
           .withFailureHandler(function(err) { setStatus(err.message || String(err), true); })
           .enableScheduledRefreshFromSidebar(JSON.stringify({
-            datasetKey: key, limit: limit, from: from, to: to,
-            branch: branch, status: status, dataSource: src,
-            fy: fy, department: department, category: category,
+            datasetKey: key, limit: limit, from: eff.from, to: eff.to,
+            branch: eff.branch, status: eff.status, dataSource: src,
+            fy: eff.fy, department: eff.department, category: eff.category,
             interval: interval, dailyHour: dailyHour,
             alertEmail: alertEmail, notifyChat: notifyChat
           }));
@@ -1326,9 +1711,29 @@
       /* ══════════════════════════════════════════════════
          INITIALISATION
       ══════════════════════════════════════════════════ */
+      /** Populate sheet-name datalists for both tabs so autocomplete works */
+      function loadSheetNamesIntoDatalist() {
+        google.script.run
+          .withSuccessHandler(function(names) {
+            ["dataSheetSuggestions", "aiSheetSuggestions"].forEach(function(id) {
+              var dl = document.getElementById(id);
+              if (!dl) return;
+              dl.innerHTML = "";
+              (names || []).forEach(function(n) {
+                var opt = document.createElement("option");
+                opt.value = n;
+                dl.appendChild(opt);
+              });
+            });
+          })
+          .withFailureHandler(function() { /* non-critical */ })
+          .getSheetNames();
+      }
+
       function init() {
         renderAiSuggestions();
         renderReportPresets();
+        loadSheetNamesIntoDatalist();
 
         // Populate dataset selector
         google.script.run
@@ -1357,10 +1762,20 @@
             document.getElementById("loadBtn").disabled = false;
             onDatasetChange();
             refreshSavedLayouts();
+            updateLinkHint();
+            applyRbacFromConfig(cfg);
             // Load explorer in background
             loadExplorer();
           })
           .withFailureHandler(function(err) {
+            var msg = err && err.message ? String(err.message) : String(err);
+            if (msg.indexOf("access_denied") !== -1 || msg.indexOf("No role configured") !== -1 || msg.indexOf("Missing X-User-Email") !== -1) {
+              setStatus(
+                "Access denied: the API rejected this Google account (RBAC). Ask an admin to add your email in users-config.json, or turn off RBAC_ENABLED on the server.",
+                true
+              );
+              return;
+            }
             // Offline mode
             var banner = document.getElementById("configBanner");
             banner.textContent = "⚠ API offline — using cached dataset list.";
@@ -1378,6 +1793,7 @@
             document.getElementById("loadBtn").disabled = false;
             document.getElementById("explorerList").innerHTML =
               "<p style='color:var(--err);font-size:12px'>Explorer requires API connection. API is currently offline.</p>";
+            updateLinkHint();
           })
           .getConnectorConfig();
       }

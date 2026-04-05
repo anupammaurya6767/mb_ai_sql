@@ -1,0 +1,55 @@
+# Admin guide — RBAC and the Admin tab
+
+## What this does
+
+- **Who can use the connector** is controlled on the **API server** using the Google account email of each user (`Session.getActiveUser().getEmail()` in Apps Script), sent as header **`X-User-Email`** on every API call.
+- **What they can do** is split into:
+  - **Datasets** — which registered datasets (sales, stock, …) appear in the Data tab and can be loaded.
+  - **Features** — which sidebar tabs and actions are allowed: `explorer`, `ai`, `data`, `schedule`, `admin`.
+
+The shared secret **`X-API-Key`** (optional env `API_KEY`) is separate: it proves the client is *your* deployment, not *which person* is using it. RBAC answers *which person*.
+
+## Bootstrap (recommended order)
+
+1. Deploy **`users-config.json`** next to `erp-api/index.js` with at least one row in **`users`**:
+
+   ```json
+   "users": [
+     { "email": "you@yourdomain.com", "role": "admin" }
+   ]
+   ```
+
+2. Adjust **`roles`** in the same file if needed (dataset keys must match `datasets-registry.js`).
+
+3. Set on the host: **`RBAC_ENABLED=1`** (and keep **`API_KEY`** set in production).
+
+4. Redeploy / restart the Node process.
+
+5. In Google Sheets, open the sidebar: you should see tabs according to your role. Users not listed get **403** with a clear message.
+
+## Admin tab in the sidebar
+
+- Visible only if the role includes feature **`admin`**.
+- **Users** — loads `GET /api/admin/users`, edit list, **Save users to server** calls `POST /api/admin/users` with `{ "users": [ … ] }`.
+- **Admin query console** — runs adaptive AI and shows a **preview table** (does not write to the sheet). Use **AI Query** to push rows to a tab.
+
+## Persistence on PaaS (Render, etc.)
+
+- `POST /api/admin/users` **rewrites** `users-config.json` on disk.
+- If the filesystem is **ephemeral**, changes are lost on redeploy. Options:
+  - Manage `users-config.json` in git and redeploy, or
+  - Set **`RBAC_PERSIST=0`** and edit the file only on a persistent path / volume, or
+  - Move user storage to a database (future enhancement).
+
+## Chrome extension
+
+- If you use **`chrome-extension/`**, it must also send **`X-User-Email`** (e.g. from Google OAuth profile) when calling the API, or RBAC will reject requests. The Sheets add-on path is covered by Apps Script automatically.
+
+## Troubleshooting
+
+| Symptom | Check |
+|--------|--------|
+| Everyone gets 403 “No role configured” | Email in `users` must match Google sign-in exactly (case-insensitive). |
+| “Missing X-User-Email” | Apps Script not sending header — update `getApiHeaders_()` / redeploy script. |
+| Admin API 403 `rbac_disabled` | `/api/admin/*` requires **`RBAC_ENABLED=1`**. |
+| Admin save fails on host | **`RBAC_PERSIST=0`**, or read-only filesystem — edit file manually. |

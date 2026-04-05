@@ -1,10 +1,13 @@
 /**
- * ERP Connector — bound spreadsheet script.
+ * ERP Connector — use as a spreadsheet-bound script or as a Sheets editor add-on.
+ *
+ * Add-on: Deploy → Test deployment (Google Workspace add-on), install once; menu uses createAddonMenu().
  *
  * 1. Set DEFAULT_API_BASE_URL to your deployed API (HTTPS, no trailing slash).
  * 2. For local dev you can use ngrok; production: e.g. Render URL below.
  * Optional: Script property API_BASE_URL overrides DEFAULT_API_BASE_URL.
  * 3. If the server sets env API_KEY, use menu "Set ERP API key (X-API-Key)…" or Script Property ERP_API_KEY.
+ * 4. Add-on: keep urlFetchWhitelist in appsscript.json in sync with DEFAULT_API_BASE_URL / ngrok host.
  */
 
 /** @type {string} */
@@ -14,10 +17,13 @@ var API_BASE_SCRIPT_PROPERTY = "API_BASE_URL";
 /** When the server has API_KEY set, paste the same value here (or leave unset). */
 var ERP_API_KEY_SCRIPT_PROPERTY = "ERP_API_KEY";
 
-/** Menu when the spreadsheet opens */
-function onOpen() {
+/**
+ * Menu when the spreadsheet opens. Uses createAddonMenu() (required for Sheets editor add-ons).
+ * If you use a copy as a bound script only and want a top-level custom menu, switch to createMenu("ERP Connector").
+ */
+function onOpen(e) {
   SpreadsheetApp.getUi()
-    .createMenu("ERP Connector")
+    .createAddonMenu()
     .addItem("Open panel", "showSidebar")
     .addSeparator()
     .addItem("Set API base URL…", "setApiBaseUrlOnce")
@@ -25,9 +31,45 @@ function onOpen() {
     .addItem("Set Google Chat webhook (optional)…", "promptSetGoogleChatWebhook")
     .addSeparator()
     .addItem("Refresh data (last dataset)", "fetchSalesData")
+    .addItem("Refresh linked sheet (current tab)", "refreshLinkedSheet")
     .addItem("Test scheduled refresh now", "scheduledErpConnectorRefresh")
     .addItem("Disable scheduled refresh (this user)", "disableScheduledRefreshMenu")
     .addToUi();
+}
+
+/**
+ * Google Workspace add-on homepage (Extensions side panel). Primary UX remains the add-on menu + HTML sidebar.
+ * @param {Object} e event
+ * @return {GoogleAppsScript.Card_Service.Card}
+ */
+function onErpConnectorHomepageOpen(e) {
+  var openBtn = CardService.newTextButton()
+    .setText("Open ERP panel")
+    .setOnClickAction(
+      CardService.newAction().setFunctionName("openErpHtmlSidebarFromCard_")
+    );
+  return CardService.newCardBuilder()
+    .setHeader(CardService.newCardHeader().setTitle("ERP Connector"))
+    .addSection(
+      CardService.newCardSection()
+        .addWidget(
+          CardService.newTextParagraph().setText(
+            "Opens the data, AI, and schedule sidebar. (The Extensions menu may not list this test add-on — use this button.)"
+          )
+        )
+        .addWidget(openBtn)
+    )
+    .build();
+}
+
+/**
+ * Workspace add-on card action: open HtmlService sidebar.
+ * @param {Object} e
+ * @return {GoogleAppsScript.Card_Service.ActionResponse}
+ */
+function openErpHtmlSidebarFromCard_(e) {
+  showSidebar();
+  return CardService.newActionResponseBuilder().build();
 }
 
 /**
@@ -35,6 +77,14 @@ function onOpen() {
  */
 function getApiHeaders_() {
   var h = { "ngrok-skip-browser-warning": "true" };
+  try {
+    var email = Session.getActiveUser().getEmail();
+    if (email && String(email).trim()) {
+      h["X-User-Email"] = String(email).trim();
+    }
+  } catch (e) {
+    /* no session — RBAC-enabled API will return 403 */
+  }
   var k = PropertiesService.getScriptProperties().getProperty(
     ERP_API_KEY_SCRIPT_PROPERTY
   );
@@ -66,6 +116,9 @@ function promptSetErpApiKey() {
 }
 
 var AI_QUERY_HISTORY_KEY = "AI_QUERY_HISTORY_V1";
+
+/** Document-scoped: map of sheet name → last load config for Refresh (JSON). */
+var SHEET_LINKS_DOC_KEY = "ERP_SHEET_LINKS_V1";
 
 /** User-scoped: saved Data-panel layouts (dataset + limit + filters). */
 var SAVED_LAYOUTS_KEY = "SAVED_LAYOUTS_V1";
@@ -459,6 +512,214 @@ function disableScheduledRefresh() {
   return { ok: true };
 }
 
+/**
+ * @returns {Object<string, Object>} sheetName -> link payload
+ */
+function getSheetLinksMap_() {
+  try {
+    var doc = PropertiesService.getDocumentProperties();
+    var raw = doc.getProperty(SHEET_LINKS_DOC_KEY);
+    var m = raw ? JSON.parse(raw) : {};
+    return m && typeof m === "object" ? m : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+/**
+ * @param {Object<string, Object>} map
+ */
+function setSheetLinksMap_(map) {
+  try {
+    var doc = PropertiesService.getDocumentProperties();
+    doc.setProperty(SHEET_LINKS_DOC_KEY, JSON.stringify(map || {}));
+  } catch (e) {
+    /* DocumentProperties unavailable in some contexts — refresh links disabled */
+  }
+}
+
+/**
+ * @param {string} sheetName
+ * @param {Object} link
+ */
+function saveSheetLink_(sheetName, link) {
+  var name = String(sheetName || "").trim();
+  if (!name || !link) {
+    return;
+  }
+  var map = getSheetLinksMap_();
+  map[name] = link;
+  setSheetLinksMap_(map);
+}
+
+/**
+ * Blank name → active sheet.
+ * @param {Spreadsheet} ss
+ * @param {string} nameOrEmpty
+ * @returns {GoogleAppsScript.Spreadsheet.Sheet}
+ */
+function getSheetByNameOrActive_(ss, nameOrEmpty) {
+  var n = String(nameOrEmpty != null ? nameOrEmpty : "").trim();
+  if (!n) {
+    return ss.getActiveSheet();
+  }
+  var sh = ss.getSheetByName(n);
+  if (!sh) {
+    throw new Error(
+      'Sheet not found: "' +
+        n +
+        '". Create it or fix the name (sheet names are case-sensitive).'
+    );
+  }
+  return sh;
+}
+
+/**
+ * @param {*} v cell value
+ * @returns {number|null}
+ */
+function cellNumericForTotal_(v) {
+  if (v === null || v === undefined || v === "") {
+    return null;
+  }
+  if (typeof v === "number" && isFinite(v)) {
+    return v;
+  }
+  if (Object.prototype.toString.call(v) === "[object Date]") {
+    return null;
+  }
+  var s = String(v).replace(/,/g, "").trim();
+  if (s === "") {
+    return null;
+  }
+  var n = parseFloat(s);
+  return isFinite(n) ? n : null;
+}
+
+/**
+ * Column order: keys from first row, then any new keys seen in later rows (stable union).
+ * @param {Array<Object>} data
+ * @returns {string[]}
+ */
+function collectJsonHeaders_(data) {
+  var order = [];
+  var seen = {};
+  for (var i = 0; i < data.length; i++) {
+    var row = data[i];
+    if (!row || typeof row !== "object" || Object.prototype.toString.call(row) === "[object Array]") {
+      continue;
+    }
+    var keys = Object.keys(row);
+    for (var j = 0; j < keys.length; j++) {
+      var k = keys[j];
+      if (!seen[k]) {
+        seen[k] = true;
+        order.push(k);
+      }
+    }
+  }
+  return order;
+}
+
+/**
+ * Row 1 = headers, rows 2..1+numDataRows = data; totals on row 2+numDataRows.
+ * col 1 → label "Total"; cols 2..N → sum numeric values (skip dates / text).
+ * @param {GoogleAppsScript.Spreadsheet.Sheet} sheet
+ * @param {number} numCols
+ * @param {number} numDataRows
+ */
+function writeTotalsRow_(sheet, numCols, numDataRows) {
+  if (numCols < 1 || numDataRows < 1) {
+    return;
+  }
+  var totalRow = 2 + numDataRows;          // row immediately below data
+  // Read all data in ONE batch call (avoids one API call per cell — huge speed gain)
+  var values = sheet.getRange(2, 1, numDataRows, numCols).getValues();
+  var row = [];
+  for (var c = 0; c < numCols; c++) {
+    if (c === 0) {
+      row.push("Total");                   // col 1: label, never summed
+      continue;
+    }
+    var sum = 0;
+    var any = false;
+    for (var r = 0; r < numDataRows; r++) {
+      var n = cellNumericForTotal_(values[r][c]);
+      if (n !== null) { sum += n; any = true; }
+    }
+    row.push(any ? sum : "");
+  }
+  // FIX: 3rd param is numRows (must be 1, not totalRow)
+  sheet.getRange(totalRow, 1, 1, numCols).setValues([row]);
+}
+
+/**
+ * @param {GoogleAppsScript.Spreadsheet.Sheet} sheet
+ * @param {Array<Object>} data
+ * @param {{ includeTotals?: boolean }} [opts]
+ * @returns {{ totalRowWritten: boolean, dataRows: number, chartEndRow: number }}
+ */
+function writeJsonRowsToSheetAllowEmpty_(sheet, data, opts) {
+  var includeTotals =
+    opts && (opts.includeTotals === true || opts.includeTotals === "true");
+  sheet.clearContents();
+
+  if (!data || !data.length) {
+    sheet.getRange(1, 1).setValue("(No rows)");
+    return { totalRowWritten: false, dataRows: 0, chartEndRow: 1 };
+  }
+
+  var headers = collectJsonHeaders_(data);
+  if (!headers.length) {
+    sheet.getRange(1, 1).setValue("(No rows)");
+    return { totalRowWritten: false, dataRows: data.length, chartEndRow: 1 };
+  }
+  var numCols = headers.length;
+
+  var rows = data.map(function (row) {
+    var out = [];
+    var isObj =
+      row && typeof row === "object" &&
+      Object.prototype.toString.call(row) !== "[object Array]";
+    for (var c = 0; c < numCols; c++) {
+      var h = headers[c];
+      var v = isObj ? row[h] : undefined;
+      out.push(v === null || v === undefined ? "" : v);
+    }
+    return out;
+  });
+
+  var numDataRows = rows.length;
+  /* One setValues from row 1: avoids appendRow() below a large data region (add-on / reused tabs).
+     Rectangular grid: pad/trim each row so setValues never sees ragged arrays. */
+  var grid = [headers].concat(rows);
+  for (var gi = 0; gi < grid.length; gi++) {
+    var gr = grid[gi].slice();
+    while (gr.length < numCols) {
+      gr.push("");
+    }
+    grid[gi] = gr.slice(0, numCols);
+  }
+  sheet.getRange(1, 1, grid.length, numCols).setValues(grid);
+
+  var totalRowWritten = false;
+  if (includeTotals && numDataRows > 0 && numCols > 0) {
+    writeTotalsRow_(sheet, numCols, numDataRows);
+    totalRowWritten = true;
+  }
+
+  var chartEndRow = numDataRows + 1;
+  if (totalRowWritten) {
+    chartEndRow = 1 + numDataRows;
+  }
+
+  return {
+    totalRowWritten: totalRowWritten,
+    dataRows: numDataRows,
+    chartEndRow: chartEndRow,
+  };
+}
+
 function saveAiQueryToHistory_(query) {
   var q = String(query != null ? query : "").trim();
   if (!q) {
@@ -497,15 +758,26 @@ function getAiQueryHistory() {
 }
 
 /**
- * Inserts a column chart for the current data on the active sheet (row 1 = headers).
- * Removes a previous chart with the same title to avoid clutter.
+ * Column chart for AI result; optional chartEndRow excludes totals row from range.
+ * @param {GoogleAppsScript.Spreadsheet.Sheet} sheet
+ * @param {number} [chartEndRow] last row to include (header + data only)
  * @returns {boolean}
  */
-function insertColumnChartForActiveSheet_() {
-  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
-  var dr = sheet.getDataRange();
-  if (dr.getNumRows() < 2 || dr.getNumColumns() < 1) {
-    return false;
+function insertColumnChartForSheet_(sheet, chartEndRow) {
+  var dr;
+  if (chartEndRow != null && isFinite(chartEndRow)) {
+    var lastRow = parseInt(String(chartEndRow), 10);
+    var lastCol = sheet.getLastColumn();
+    if (lastCol < 1 || lastRow < 2) {
+      return false;
+    }
+    dr = sheet.getRange(1, 1, lastRow, lastCol);
+  } else {
+    /* Match bound-script behavior: chart only the contiguous data block */
+    dr = sheet.getDataRange();
+    if (dr.getNumRows() < 2 || dr.getNumColumns() < 1) {
+      return false;
+    }
   }
   var title = "ERP AI result";
   var charts = sheet.getCharts();
@@ -532,6 +804,14 @@ function insertColumnChartForActiveSheet_() {
 }
 
 /**
+ * @returns {boolean}
+ */
+function insertColumnChartForActiveSheet_() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  return insertColumnChartForSheet_(sheet);
+}
+
+/**
  * Opens the sidebar. Uses createTemplateFromFile so <?= cacheBust ?> in sidebar.html
  * forces a fresh HTML load after each edit (avoids stale 6-option cached UI).
  * HTML file must be named "sidebar" in the Apps Script project.
@@ -539,7 +819,7 @@ function insertColumnChartForActiveSheet_() {
 function showSidebar() {
   var t = HtmlService.createTemplateFromFile("sidebar");
   t.cacheBust = String(Date.now());
-  var html = t.evaluate().setTitle("ERP Connector").setWidth(400);
+  var html = t.evaluate().setTitle("ERP Connector").setWidth(480);
   SpreadsheetApp.getUi().showSidebar(html);
 }
 
@@ -632,7 +912,8 @@ function fetchDatasetInternal_(
   dataSource,
   fy,
   department,
-  category
+  category,
+  targetSheetName   // NEW: optional; blank → active sheet
 ) {
   var baseUrl = getApiBaseUrl_();
   if (!baseUrl) {
@@ -704,16 +985,64 @@ function fetchDatasetInternal_(
   }
 
   var data = JSON.parse(text);
+
+  // Resolve target sheet (named tab or active tab)
+  var ss2 = SpreadsheetApp.getActiveSpreadsheet();
+  var tgtName = String(targetSheetName != null ? targetSheetName : "").trim();
+  var tgtSheet = getSheetByNameOrActive_(ss2, tgtName);
+  ss2.setActiveSheet(tgtSheet);           // make it active so chart + status are correct
+
   if (!data || !data.length) {
     if (alertOnEmpty) {
       SpreadsheetApp.getUi().alert("No rows returned.");
-      return { rowCount: 0, datasetKey: key };
+      return { rowCount: 0, datasetKey: key, sheetName: "" };
     }
-    writeJsonRowsToActiveSheetAllowEmpty_(data);
-    return { rowCount: 0, datasetKey: key };
+    writeJsonRowsToSheetAllowEmpty_(tgtSheet, data, {});
+    persistDatasetSheetLink_(key, lim, fromD, toD, br, st, src, fyV, dep, cat, tgtSheet.getName());
+    return { rowCount: 0, datasetKey: key, sheetName: tgtSheet.getName() };
   }
-  writeJsonRowsToActiveSheetAllowEmpty_(data);
-  return { rowCount: data.length, datasetKey: key };
+  writeJsonRowsToSheetAllowEmpty_(tgtSheet, data, {});
+  persistDatasetSheetLink_(key, lim, fromD, toD, br, st, src, fyV, dep, cat, tgtSheet.getName());
+  return { rowCount: data.length, datasetKey: key, sheetName: tgtSheet.getName() };
+}
+
+/**
+ * Saves refresh link for the given sheet after a dataset load.
+ * @param {string} [sheetName] - defaults to active sheet if blank
+ */
+function persistDatasetSheetLink_(
+  datasetKey,
+  lim,
+  fromD,
+  toD,
+  br,
+  st,
+  src,
+  fyV,
+  dep,
+  cat,
+  sheetName        // NEW: explicit sheet name — no longer relies on "active" sheet
+) {
+  try {
+    var name = String(sheetName != null ? sheetName : "").trim() ||
+      SpreadsheetApp.getActiveSpreadsheet().getActiveSheet().getName();
+    saveSheetLink_(name, {
+      kind: "dataset",
+      datasetKey: String(datasetKey || "").toLowerCase(),
+      limit: lim,
+      from: String(fromD || ""),
+      to: String(toD || ""),
+      branch: String(br || ""),
+      status: String(st || ""),
+      dataSource: src === "mirror" ? "mirror" : "live",
+      fy: String(fyV || ""),
+      department: String(dep || ""),
+      category: String(cat || ""),
+      targetSheetName: name,             // persisted so Refresh knows where to write
+    });
+  } catch (e) {
+    /* ignore */
+  }
 }
 
 /**
@@ -739,7 +1068,8 @@ function fetchDataset(
   dataSource,
   fy,
   department,
-  category
+  category,
+  targetSheetName   // NEW: optional named tab; blank → active sheet
 ) {
   return fetchDatasetInternal_(
     datasetKey,
@@ -752,7 +1082,8 @@ function fetchDataset(
     dataSource,
     fy,
     department,
-    category
+    category,
+    targetSheetName
   );
 }
 
@@ -856,29 +1187,11 @@ function writeJsonRowsToActiveSheet_(data) {
 /**
  * Writes object array to active sheet. Empty array → "(No rows)" in A1 only.
  * @param {Array<Object>} data
+ * @param {{ includeTotals?: boolean }} [writeOpts]
  */
-function writeJsonRowsToActiveSheetAllowEmpty_(data) {
+function writeJsonRowsToActiveSheetAllowEmpty_(data, writeOpts) {
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
-  sheet.clearContents();
-
-  if (!data || !data.length) {
-    sheet.getRange(1, 1).setValue("(No rows)");
-    return;
-  }
-
-  var headers = Object.keys(data[0]);
-  sheet.appendRow(headers);
-
-  var rows = data.map(function (row) {
-    return headers.map(function (h) {
-      var v = row[h];
-      return v === null || v === undefined ? "" : v;
-    });
-  });
-
-  if (rows.length) {
-    sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
-  }
+  writeJsonRowsToSheetAllowEmpty_(sheet, data, writeOpts || {});
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -981,19 +1294,64 @@ function runSchemaPreview(schemaName, tableName, limit) {
 }
 
 /**
- * Natural language → adaptive SQL → data on active sheet.
- * Calls POST /api/query/adaptive which enriches AI context with live column
- * metadata when a tableHint is provided (enables "SUM of X", "top N by Y"
- * queries against any table in the database — not just whitelisted ones).
+ * Returns all sheet (tab) names in the active spreadsheet.
+ * Sidebar uses this to populate the target-sheet datalists.
+ * @returns {string[]}
+ */
+function getSheetNames() {
+  return SpreadsheetApp.getActiveSpreadsheet()
+    .getSheets()
+    .map(function (s) { return s.getName(); });
+}
+
+/**
+ * Tries to extract a target sheet name that the user embedded in their question.
+ * Conservative: only matches unambiguous patterns like
+ *   "… write to Sheet2"  "… put on Sheet3"  "… add to Summary"
+ *   "… on Sheet2 tab"    "… into 'Sales'"
  *
- * Sidebar AI tab calls this. Column quick-actions (SUM, MAX, AVG, TOP 10)
- * also call this after setting the question and tableHint.
+ * Returns "" when nothing clear is found (caller falls through to active sheet).
+ * @param {string} q
+ * @returns {string}
+ */
+function extractSheetNameFromQuestion_(q) {
+  if (!q) { return ""; }
+
+  // Strategy A — "Sheet" + digit anywhere (safest, least ambiguous)
+  var m = q.match(/\b(?:to|on|into|in)\s+["']?(Sheet\s*\d+)["']?/i);
+  if (m && m[1]) {
+    return m[1].replace(/\s+/, "").trim();   // "Sheet 2" → "Sheet2"
+  }
+
+  // Strategy B — explicit verb + preposition + name at END of question
+  // e.g. "top 10 by amount, write to Summary"
+  var endM = q.match(
+    /\b(?:write|put|add|send|output|save|place)\s+(?:[a-z]+\s+){0,3}(?:to|on|into)\s+["']?([A-Za-z][A-Za-z0-9 _\-]{1,39}?)["']?[.,;!?]*\s*$/i
+  );
+  if (endM && endM[1]) {
+    var candidate = endM[1].trim();
+    // Reject if it's a common English stopword (not a sheet name)
+    if (!/^(the|a|an|this|that|it|my|your|our|its|sheet|tab|here|there)$/i.test(candidate)) {
+      return candidate;
+    }
+  }
+
+  return "";
+}
+
+/**
+ * Natural language → adaptive SQL → data on chosen sheet.
+ * Calls POST /api/query/adaptive.
+ *
+ * Backward compatible: sidebar_pre calls runAdaptiveQuery(q, hint) only — optional args default.
  *
  * @param {string} question   Natural language question.
  * @param {string} [tableHint] Optional "schema.ObjectName" (e.g. "dbo.VwAISalesData").
- * @returns {{ sql: string, rowCount: number, chartInserted: boolean, summary: string }}
+ * @param {string} [targetSheetName] Optional sheet name; blank = active sheet.
+ * @param {boolean} [includeTotals] Add a totals row under numeric columns.
+ * @returns {{ sql: string, rowCount: number, chartInserted: boolean, summary: string, sheetName: string }}
  */
-function runAdaptiveQuery(question, tableHint) {
+function runAdaptiveQuery(question, tableHint, targetSheetName, includeTotals) {
   var baseUrl = getApiBaseUrl_();
   if (!baseUrl) {
     throw new Error("Set DEFAULT_API_BASE_URL or Script Property API_BASE_URL to your HTTPS API root.");
@@ -1003,9 +1361,21 @@ function runAdaptiveQuery(question, tableHint) {
     throw new Error("Enter a question for the AI query.");
   }
 
+  var hint = tableHint && String(tableHint).trim() ? String(tableHint).trim() : "";
+  var targetName = targetSheetName != null ? String(targetSheetName).trim() : "";
+  // If no explicit target, try to extract a sheet name from the question itself.
+  // E.g. "top 10 customers, put to Sheet2" → targetName = "Sheet2"
+  if (!targetName) {
+    targetName = extractSheetNameFromQuestion_(q);
+  }
+  var totals =
+    includeTotals === true ||
+    includeTotals === "true" ||
+    String(includeTotals).toLowerCase() === "true";
+
   var payload = { question: q };
-  if (tableHint && String(tableHint).trim()) {
-    payload.tableHint = String(tableHint).trim();
+  if (hint) {
+    payload.tableHint = hint;
   }
 
   var url = baseUrl + "/api/query/adaptive";
@@ -1040,12 +1410,28 @@ function runAdaptiveQuery(question, tableHint) {
   var rows = body && body.data != null ? body.data : [];
   if (!Array.isArray(rows)) rows = [];
 
-  writeJsonRowsToActiveSheetAllowEmpty_(rows);
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = getSheetByNameOrActive_(ss, targetName);
+  ss.setActiveSheet(sheet);
+
+  var w = writeJsonRowsToSheetAllowEmpty_(sheet, rows, { includeTotals: totals });
   saveAiQueryToHistory_(q);
+
+  saveSheetLink_(sheet.getName(), {
+    kind: "adaptive",
+    question: q,
+    tableHint: hint,
+    targetSheetName: sheet.getName(),
+    includeTotals: totals,
+  });
 
   var chartInserted = false;
   if (rows.length > 0) {
-    try { chartInserted = insertColumnChartForActiveSheet_(); } catch (e) { /* chart optional */ }
+    try {
+      chartInserted = insertColumnChartForSheet_(sheet, w.chartEndRow);
+    } catch (e) {
+      /* chart optional */
+    }
   }
 
   var summary = "";
@@ -1058,5 +1444,184 @@ function runAdaptiveQuery(question, tableHint) {
     rowCount: body && body.rowCount != null ? Number(body.rowCount) : rows.length,
     chartInserted: chartInserted,
     summary: summary,
+    sheetName: sheet.getName(),
   };
+}
+
+/**
+ * Adaptive AI without writing to the sheet — Admin tab preview table.
+ * @param {string} question
+ * @param {string} [tableHint] optional e.g. dbo.VwAISalesData
+ * @returns {{ sql: string, rowCount: number, data: Array, summary: string }}
+ */
+function runAdaptiveQueryPreviewOnly(question, tableHint) {
+  var baseUrl = getApiBaseUrl_();
+  if (!baseUrl) {
+    throw new Error("Set DEFAULT_API_BASE_URL or Script Property API_BASE_URL.");
+  }
+  var q = String(question != null ? question : "").trim();
+  if (!q) {
+    throw new Error("Enter a question.");
+  }
+  var hint = tableHint && String(tableHint).trim() ? String(tableHint).trim() : "";
+  var payload = { question: q };
+  if (hint) {
+    payload.tableHint = hint;
+  }
+  var url = baseUrl + "/api/query/adaptive";
+  var response = UrlFetchApp.fetch(url, {
+    muteHttpExceptions: true,
+    followRedirects: true,
+    timeout: 180,
+    method: "post",
+    contentType: "application/json",
+    payload: JSON.stringify(payload),
+    headers: getApiHeaders_(),
+  });
+  var code = response.getResponseCode();
+  var text = response.getContentText();
+  var body;
+  try {
+    body = JSON.parse(text);
+  } catch (e) {
+    body = null;
+  }
+  if (code < 200 || code >= 300) {
+    var msg = (body && (body.message || body.error)) || text || "Request failed " + code;
+    throw new Error(msg);
+  }
+  var sqlText = body && body.sql != null ? String(body.sql) : "";
+  var rows = body && body.data != null ? body.data : [];
+  if (!Array.isArray(rows)) {
+    rows = [];
+  }
+  var summary = "";
+  if (body && body.summary != null && String(body.summary).trim()) {
+    summary = String(body.summary).trim();
+  }
+  return {
+    sql: sqlText,
+    rowCount: rows.length,
+    data: rows,
+    summary: summary,
+  };
+}
+
+/**
+ * Admin: load roles + users from API (RBAC_ENABLED=1 and admin feature required).
+ * @returns {{ roles: Object, users: Array }}
+ */
+function erpAdminGetUsers() {
+  var baseUrl = getApiBaseUrl_();
+  if (!baseUrl) {
+    throw new Error("API_BASE_URL not set.");
+  }
+  var url = baseUrl + "/api/admin/users";
+  var response = UrlFetchApp.fetch(url, {
+    muteHttpExceptions: true,
+    followRedirects: true,
+    timeout: 60,
+    headers: getApiHeaders_(),
+  });
+  var code = response.getResponseCode();
+  var text = response.getContentText();
+  if (code < 200 || code >= 300) {
+    throw new Error("admin/users " + code + ": " + text);
+  }
+  return JSON.parse(text);
+}
+
+/**
+ * Admin: replace entire users list on server (JSON string body).
+ * @param {string} usersPayloadJson JSON: { "users": [ { "email", "role" }, ... ] }
+ * @returns {Object} parsed API response
+ */
+function erpAdminSaveUsers(usersPayloadJson) {
+  var baseUrl = getApiBaseUrl_();
+  if (!baseUrl) {
+    throw new Error("API_BASE_URL not set.");
+  }
+  var payload = String(usersPayloadJson || "").trim();
+  if (!payload) {
+    throw new Error("Empty payload.");
+  }
+  var url = baseUrl + "/api/admin/users";
+  var response = UrlFetchApp.fetch(url, {
+    muteHttpExceptions: true,
+    followRedirects: true,
+    timeout: 60,
+    method: "post",
+    contentType: "application/json",
+    payload: payload,
+    headers: getApiHeaders_(),
+  });
+  var code = response.getResponseCode();
+  var text = response.getContentText();
+  if (code < 200 || code >= 300) {
+    throw new Error("admin/users save " + code + ": " + text);
+  }
+  return JSON.parse(text);
+}
+
+/**
+ * Re-runs the last saved load for the **active** sheet (dataset or adaptive AI).
+ * @returns {Object} same shape as fetchDataset or runAdaptiveQuery
+ */
+function refreshLinkedSheet() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getActiveSheet();
+  var name = sheet.getName();
+  var map = getSheetLinksMap_();
+  var link = map[name];
+  if (!link || !link.kind) {
+    throw new Error(
+      'No saved link for sheet "' +
+        name +
+        '". Use Data → Load into sheet, or AI → Ask AI, on this tab first.'
+    );
+  }
+  if (link.kind === "adaptive") {
+    return runAdaptiveQuery(
+      link.question,
+      link.tableHint || "",
+      link.targetSheetName || name,
+      link.includeTotals === true
+    );
+  }
+  if (link.kind === "dataset") {
+    // Pass the persisted targetSheetName so refresh always writes back to the
+    // exact same tab that the original load targeted (not just "active sheet").
+    return fetchDataset(
+      link.datasetKey,
+      link.limit,
+      link.from || "",
+      link.to || "",
+      link.branch || "",
+      link.status || "",
+      link.dataSource === "mirror" ? "mirror" : "",
+      link.fy || "",
+      link.department || "",
+      link.category || "",
+      link.targetSheetName || name        // fall back to the linked sheet name
+    );
+  }
+  throw new Error("Unknown link type.");
+}
+
+/**
+ * Sidebar: whether the active sheet has a refresh link.
+ * @returns {{ linked: boolean, sheetName: string, kind: string|null }}
+ */
+function getSheetLinkSummary() {
+  try {
+    var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+    var name = sheet.getName();
+    var link = getSheetLinksMap_()[name];
+    if (!link || !link.kind) {
+      return { linked: false, sheetName: name, kind: null };
+    }
+    return { linked: true, sheetName: name, kind: String(link.kind) };
+  } catch (e) {
+    return { linked: false, sheetName: "", kind: null };
+  }
 }
