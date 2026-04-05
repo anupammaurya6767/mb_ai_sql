@@ -4,18 +4,18 @@ const http = require("http");
 const express = require("express");
 const sql = require("mssql");
 const cors = require("cors");
-const parentDir = path.join(__dirname, "..");
+const rootDir = __dirname;
 const {
   DATASET_REGISTRY,
   DATASET_KEYS,
-} = require(path.join(parentDir, "datasets-registry"));
+} = require(path.join(rootDir, "datasets-registry"));
 const {
   buildSchemaCatalog,
   nlToSelectSql,
   adaptiveSummaryEnabled,
   summarizeAdaptiveResult,
 } = require("./ai-sql");
-const { buildSchemaDocFromDb } = require(path.join(parentDir, "ai-schema-introspect"));
+const { buildSchemaDocFromDb } = require(path.join(rootDir, "ai-schema-introspect"));
 const {
   getMirrorUrl,
   isMirrorReadEnabled,
@@ -23,7 +23,7 @@ const {
   loadMirrorSnapshotRows,
   listMirrorSnapshotMeta,
   filterMirrorRows,
-} = require(path.join(parentDir, "mirror-read"));
+} = require(path.join(rootDir, "mirror-read"));
 const {
   getDatasetEntry,
   getFilterColumns,
@@ -32,7 +32,7 @@ const {
   isIsoDate,
   parseDatasetFilters,
   buildLikePattern,
-} = require(path.join(parentDir, "filter-query"));
+} = require(path.join(rootDir, "filter-query"));
 const rbac = require("./rbac");
 
 const SCHEMA_CATALOG_FALLBACK = buildSchemaCatalog(DATASET_REGISTRY);

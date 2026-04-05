@@ -1,6 +1,15 @@
+# ── Repository scope: only erp-api/ is tracked on GitHub ────────────────
+# Parent folder files (Sheets script, duplicate index.js, etc.) stay local.
+/*
+!.gitignore
+!/erp-api/
+!/erp-api/**
+
+# Standard ignores (apply everywhere)
 node_modules/
 .env
 *.log
+erp-api/.env
 
 # OAuth client downloads (do not commit)
 chrome-extension/client_secret*.json

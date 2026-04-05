@@ -1,5 +1,7 @@
 # Admin guide — RBAC and the Admin tab
 
+This GitHub repository tracks **`erp-api/` only**. Deploy the Node service with **root directory = `erp-api`** (Render: Settings → Root Directory → `erp-api`). Run locally: `cd erp-api && npm install && npm start`.
+
 ## What this does
 
 - **Who can use the connector** is controlled on the **API server** using the Google account email of each user (`Session.getActiveUser().getEmail()` in Apps Script), sent as header **`X-User-Email`** on every API call.

@@ -1,6 +1,0 @@
-{
-  "oauth2": {
-    "client_id": "294527008575-lgqhu1p74on50esrfn5bug9fc2rbd62q.apps.googleusercontent.com",
-    "scopes": ["https://www.googleapis.com/auth/spreadsheets"]
-  }
-}
