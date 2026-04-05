@@ -1,0 +1,152 @@
+#erp-connector-panel-root {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: 380px;
+  max-width: 96vw;
+  height: 100vh;
+  z-index: 999999;
+  font-family: "Google Sans", Roboto, Arial, sans-serif;
+  font-size: 13px;
+  box-shadow: -4px 0 24px rgba(0, 0, 0, 0.15);
+  transform: translateX(100%);
+  transition: transform 0.2s ease;
+  pointer-events: none;
+}
+
+#erp-connector-panel-root.erp-visible {
+  transform: translateX(0);
+  pointer-events: auto;
+}
+
+#erp-connector-panel-root .erp-panel-inner {
+  height: 100%;
+  overflow: auto;
+  background: #f8f9fa;
+  border-left: 1px solid #dadce0;
+  padding: 14px 14px 24px;
+  box-sizing: border-box;
+}
+
+#erp-connector-panel-root .erp-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+#erp-connector-panel-root .erp-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#erp-connector-panel-root .erp-opt {
+  border: none;
+  background: transparent;
+  font-size: 16px;
+  cursor: pointer;
+  color: #5f6368;
+  padding: 4px 8px;
+}
+
+#erp-connector-panel-root .erp-title {
+  font-weight: 600;
+  font-size: 15px;
+  color: #202124;
+}
+
+#erp-connector-panel-root .erp-close {
+  border: none;
+  background: transparent;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  color: #5f6368;
+  padding: 4px 8px;
+}
+
+#erp-connector-panel-root .erp-sub {
+  color: #5f6368;
+  font-size: 12px;
+  line-height: 1.45;
+  margin-bottom: 12px;
+}
+
+#erp-connector-panel-root label {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: #5f6368;
+  margin-bottom: 4px;
+  margin-top: 8px;
+}
+
+#erp-connector-panel-root input[type="text"],
+#erp-connector-panel-root textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid #dadce0;
+  border-radius: 8px;
+  font-size: 13px;
+  background: #fff;
+}
+
+#erp-connector-panel-root textarea {
+  resize: vertical;
+  min-height: 72px;
+}
+
+#erp-connector-panel-root .erp-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-direction: row;
+  margin-top: 10px;
+}
+
+#erp-connector-panel-root .erp-run {
+  width: 100%;
+  margin-top: 14px;
+  padding: 10px 14px;
+  border: none;
+  border-radius: 8px;
+  background: #137333;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+#erp-connector-panel-root .erp-run:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+#erp-connector-panel-root .erp-out {
+  margin-top: 12px;
+  padding: 10px;
+  border-radius: 8px;
+  background: #e8f5e9;
+  color: #1b5e20;
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+#erp-connector-panel-root .erp-out.erp-err {
+  background: #fce8e6;
+  color: #c5221f;
+}
+
+#erp-connector-panel-root .erp-out pre {
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: 11px;
+  margin: 6px 0 0;
+}
+
+#erp-connector-panel-root .erp-out details {
+  margin-top: 8px;
+}
