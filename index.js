@@ -463,7 +463,7 @@ app.post("/api/auth/login", (req, res) => {
  * Requires valid Bearer JWT.
  * Body: { currentPassword: string, newPassword: string }
  */
-app.post("/api/auth/change-password", rbac.rbacMiddleware, (req, res) => {
+app.post("/api/auth/change-password", rbac.rbacMiddleware, async (req, res) => {
   const email       = req.rbac?.email;
   const currentPwd  = String(req.body?.currentPassword || "").trim();
   const newPwd      = String(req.body?.newPassword      || "").trim();
@@ -485,7 +485,7 @@ app.post("/api/auth/change-password", rbac.rbacMiddleware, (req, res) => {
     return res.status(401).json({ error: "wrong_current_password", message: "Current password is incorrect." });
   }
   try {
-    rbac.setUserPasswordHash(email, auth.hashPassword(newPwd));
+    await rbac.setUserPasswordHash(email, auth.hashPassword(newPwd));
     res.json({ ok: true, message: "Password changed successfully." });
   } catch (err) {
     res.status(500).json({ error: "change_failed", message: String(err.message) });
@@ -496,7 +496,7 @@ app.post("/api/auth/change-password", rbac.rbacMiddleware, (req, res) => {
  * POST /api/admin/users/:email/set-password
  * Admin-only: reset any user's password.
  */
-app.post("/api/admin/users/:email/set-password", rbac.requireAdminApi, (req, res) => {
+app.post("/api/admin/users/:email/set-password", rbac.requireAdminApi, async (req, res) => {
   const targetEmail = decodeURIComponent(req.params.email || "").trim();
   const newPwd      = String(req.body?.newPassword || "").trim();
   if (!targetEmail || !newPwd) {
@@ -506,7 +506,7 @@ app.post("/api/admin/users/:email/set-password", rbac.requireAdminApi, (req, res
     return res.status(400).json({ error: "weak_password", message: "Password must be at least 8 characters." });
   }
   try {
-    rbac.setUserPasswordHash(targetEmail, auth.hashPassword(newPwd));
+    await rbac.setUserPasswordHash(targetEmail, auth.hashPassword(newPwd));
     res.json({ ok: true });
   } catch (err) {
     res.status(400).json({ error: "failed", message: String(err.message) });
@@ -1070,15 +1070,17 @@ app.get("/api/admin/users", rbac.requireAdminApi, (req, res) => {
   }
 });
 
-app.post("/api/admin/users", rbac.requireAdminApi, (req, res) => {
-  const persist = String(process.env.RBAC_PERSIST || "1").trim().toLowerCase();
-  if (persist === "0" || persist === "false") {
-    res.status(403).json({
-      error: "persist_disabled",
-      message:
-        "RBAC_PERSIST=0: the API will not write users-config.json. Edit the file on the server instead.",
-    });
-    return;
+app.post("/api/admin/users", rbac.requireAdminApi, async (req, res) => {
+  if (!rbac.usesPostgresForUsers()) {
+    const persist = String(process.env.RBAC_PERSIST || "1").trim().toLowerCase();
+    if (persist === "0" || persist === "false") {
+      res.status(403).json({
+        error: "persist_disabled",
+        message:
+          "RBAC_PERSIST=0: the API will not write users-config.json. Edit the file on the server instead.",
+      });
+      return;
+    }
   }
   const users = req.body && req.body.users;
   if (!Array.isArray(users)) {
@@ -1089,7 +1091,7 @@ app.post("/api/admin/users", rbac.requireAdminApi, (req, res) => {
     return;
   }
   try {
-    const savedCount = rbac.validateAndReplaceUsers(users);
+    const savedCount = await rbac.validateAndReplaceUsers(users);
     res.json({ ok: true, savedCount });
   } catch (err) {
     res.status(400).json({ error: "validation_failed", message: String(err.message) });
@@ -1120,23 +1122,33 @@ server.on("error", (err) => {
   process.exit(1);
 });
 
-server.listen(port, "0.0.0.0", () => {
-  server.ref();
-  console.log(`ERP API listening on http://0.0.0.0:${port} (pid ${process.pid})`);
-  console.log(
-    "Leave this window open. Health: http://127.0.0.1:%s/api/health  Dashboard: http://127.0.0.1:%s/dashboard.html",
-    port,
-    port
-  );
-  if (rbac.rbacEnabled()) {
-    try {
-      const cfg = rbac.loadUsersConfigFresh();
-      const n = (cfg.users || []).length;
-      console.log(`[rbac] ON — ${n} user(s) in users-config.json (emails must match X-User-Email)`);
-    } catch (e) {
-      console.warn("[rbac] users-config.json read failed:", e.message);
-    }
-  } else {
-    console.log("[rbac] off — set RBAC_ENABLED=1 to require X-User-Email");
+(async function startServer() {
+  try {
+    await rbac.initStorage();
+  } catch (err) {
+    console.error("[erp-api] RBAC storage init failed:", err);
+    process.exit(1);
   }
-});
+
+  server.listen(port, "0.0.0.0", () => {
+    server.ref();
+    console.log(`ERP API listening on http://0.0.0.0:${port} (pid ${process.pid})`);
+    console.log(
+      "Leave this window open. Health: http://127.0.0.1:%s/api/health  Dashboard: http://127.0.0.1:%s/dashboard.html",
+      port,
+      port
+    );
+    if (rbac.rbacEnabled()) {
+      try {
+        const cfg = rbac.loadUsersConfigFresh();
+        const n = (cfg.users || []).length;
+        const where = rbac.usesPostgresForUsers() ? "PostgreSQL" : "users-config.json";
+        console.log(`[rbac] ON — ${n} user(s) in ${where} (emails must match X-User-Email for Sheets)`);
+      } catch (e) {
+        console.warn("[rbac] user list read failed:", e.message);
+      }
+    } else {
+      console.log("[rbac] off — set RBAC_ENABLED=1 to require X-User-Email");
+    }
+  });
+})();

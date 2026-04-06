@@ -14,11 +14,10 @@ The shared secret **`X-API-Key`** (optional env `API_KEY`) is separate: it prove
 ## Where to add or change users (important)
 
 - **User emails are not Render / `.env` variables.** Do not try to list people in the dashboard “Environment” tab (except `RBAC_ENABLED=1` to turn the feature on).
-- **Source of truth:** the file **`users-config.json`** in this repo (same folder as `index.js`). Each entry is `{ "email": "lowercase@gmail.com", "role": "admin" | "manager" | "viewer" }`.
-- **Typical workflow:** edit `users-config.json` → commit → push → **wait for Render to redeploy** so the running service has the new file.
-- **Alternative:** if your account has the **`admin`** feature, use the sidebar **Admin** tab → **Save users to server** (only works if the host can write `users-config.json`; see “Persistence” below).
+- **PostgreSQL (recommended on Render):** set **`DATABASE_URL`** (Render injects this when you link a Postgres instance to the web service) or **`RBAC_DATABASE_URL`**. The API creates tables **`erp_rbac_users`** and **`erp_rbac_roles`**. On first run, if those tables are empty, it copies roles and users from **`users-config.json`** in the deploy. After that, **Admin → Save** and password changes are stored in the database and **survive redeploys**. Role *definitions* (`admin` / `manager` / `viewer` caps) are still **re-synced from `users-config.json` on every startup**, so edit roles in Git and redeploy to change dataset/feature lists.
+- **File-only mode (no DB URL):** **Source of truth** is **`users-config.json`** in this repo. Each entry is `{ "email": "lowercase@gmail.com", "role": "admin" | "manager" | "viewer" }`. Typical workflow: edit → commit → push → redeploy. **Alternative:** sidebar **Admin** → **Save users to server** if the host can write that file (`RBAC_PERSIST=1`).
 
-If your email is correct in Git but you still get “No role configured”, the live server is almost certainly running an **old deploy** without that file — trigger a manual **Deploy** on Render.
+If your email is correct in Git but you still get “No role configured”, the live server is almost certainly running an **old deploy** — trigger a manual **Deploy** on Render (or confirm the user row exists in Postgres if you use `DATABASE_URL`).
 
 ## Bootstrap (recommended order)
 
@@ -46,11 +45,8 @@ If your email is correct in Git but you still get “No role configured”, the 
 
 ## Persistence on PaaS (Render, etc.)
 
-- `POST /api/admin/users` **rewrites** `users-config.json` on disk.
-- If the filesystem is **ephemeral**, changes are lost on redeploy. Options:
-  - Manage `users-config.json` in git and redeploy, or
-  - Set **`RBAC_PERSIST=0`** and edit the file only on a persistent path / volume, or
-  - Move user storage to a database (future enhancement).
+- **With `DATABASE_URL` / `RBAC_DATABASE_URL`:** `POST /api/admin/users` and password updates write **PostgreSQL**. User lists and hashes persist across redeploys.
+- **File mode:** `POST /api/admin/users` rewrites **`users-config.json`** on disk. On an **ephemeral** disk, those edits are lost on redeploy unless you commit the file or use **`RBAC_PERSIST=0`** and manage the file only in Git.
 
 ## Chrome extension
 

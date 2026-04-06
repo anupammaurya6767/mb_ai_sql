@@ -1,7 +1,11 @@
 /**
- * Optional RBAC: set RBAC_ENABLED=1 and maintain users-config.json next to this file.
+ * Optional RBAC: set RBAC_ENABLED=1 and maintain users + roles.
  *
- * Two auth flows are supported:
+ * Storage:
+ *   - If RBAC_DATABASE_URL or DATABASE_URL is set → PostgreSQL (tables erp_rbac_*).
+ *   - Else → users-config.json next to this file.
+ *
+ * Two auth flows:
  *   1. Apps Script / Chrome extension: X-User-Email header (Google account email).
  *   2. Web dashboard: Authorization: Bearer <JWT> (issued by /api/auth/login).
  *
@@ -9,6 +13,8 @@
  */
 const fs = require("fs");
 const path = require("path");
+const rbacPg = require("./rbac-pg");
+
 // Lazy-load to avoid circular dependency (auth.js loads before rbac in runtime)
 let _auth = null;
 function getAuth() {
@@ -18,6 +24,9 @@ function getAuth() {
 
 const CONFIG_PATH = path.join(__dirname, "users-config.json");
 
+/** @type {'file' | 'pg'} */
+let storageMode = "file";
+
 let cachedConfig = null;
 let cachedMtimeMs = null;
 
@@ -26,7 +35,7 @@ function rbacEnabled() {
   return v === "1" || v === "true" || v === "yes";
 }
 
-function loadUsersConfigFresh() {
+function loadUsersConfigFromFile() {
   if (!fs.existsSync(CONFIG_PATH)) {
     console.error("[rbac] RBAC is on but users-config.json is missing at", CONFIG_PATH);
     return { roles: {}, users: [] };
@@ -35,14 +44,53 @@ function loadUsersConfigFresh() {
   return JSON.parse(raw);
 }
 
+/**
+ * Call once before server.listen when DATABASE_URL / RBAC_DATABASE_URL may be set.
+ */
+async function initStorage() {
+  if (rbacEnabled() && rbacPg.isConfigured()) {
+    storageMode = "pg";
+    cachedConfig = await rbacPg.initAndLoad(CONFIG_PATH);
+    cachedMtimeMs = null;
+    console.log("[rbac] storage: PostgreSQL (RBAC_DATABASE_URL or DATABASE_URL)");
+  } else {
+    storageMode = "file";
+    cachedConfig = null;
+    cachedMtimeMs = null;
+    if (rbacEnabled()) {
+      try {
+        const st = fs.statSync(CONFIG_PATH);
+        cachedConfig = loadUsersConfigFromFile();
+        cachedMtimeMs = st.mtimeMs;
+      } catch (e) {
+        if (e.code !== "ENOENT") {
+          console.error("[rbac] read config failed:", e.message);
+        }
+        cachedConfig = { roles: {}, users: [] };
+      }
+    }
+    console.log("[rbac] storage: users-config.json (set DATABASE_URL for Postgres persistence)");
+  }
+}
+
+function loadUsersConfigFresh() {
+  if (storageMode === "pg") {
+    return cachedConfig || { roles: {}, users: [] };
+  }
+  return loadUsersConfigFromFile();
+}
+
 function getUsersConfig() {
   if (!rbacEnabled()) {
     return null;
   }
+  if (storageMode === "pg") {
+    return cachedConfig;
+  }
   try {
     const st = fs.statSync(CONFIG_PATH);
     if (!cachedConfig || st.mtimeMs !== cachedMtimeMs) {
-      cachedConfig = loadUsersConfigFresh();
+      cachedConfig = loadUsersConfigFromFile();
       cachedMtimeMs = st.mtimeMs;
     }
     return cachedConfig;
@@ -125,7 +173,7 @@ function rbacMiddleware(req, res, next) {
   if (!role) {
     return res.status(403).json({
       error: "access_denied",
-      message: `No role configured for ${email}. Ask an administrator to add you in users-config.json.`,
+      message: `No role configured for ${email}. Ask an administrator to add you in user management.`,
     });
   }
   req.rbac = { email, ...role };
@@ -192,17 +240,27 @@ function assertDatasetAllowed(rbacCtx, datasetKey) {
   return allowed.map((k) => String(k).toLowerCase()).includes(dk);
 }
 
-function validateAndReplaceUsers(users) {
-  const cfg = loadUsersConfigFresh();
+/**
+ * @param {object[]} users
+ * @returns {Promise<number>}
+ */
+async function validateAndReplaceUsers(users) {
+  const cfg =
+    storageMode === "pg"
+      ? getUsersConfig()
+      : loadUsersConfigFromFile();
   if (!cfg.roles || typeof cfg.roles !== "object") {
-    throw new Error("users-config.json must define roles");
+    throw new Error(
+      storageMode === "pg"
+        ? "roles missing in database (bootstrap failed?)"
+        : "users-config.json must define roles"
+    );
   }
   if (!Array.isArray(users)) {
     throw new Error("users must be an array");
   }
-  // Build a lookup of existing users so we can preserve passwordHash when not supplied
   const existingByEmail = {};
-  for (const u of (cfg.users || [])) {
+  for (const u of cfg.users || []) {
     existingByEmail[String(u.email || "").toLowerCase()] = u;
   }
 
@@ -213,7 +271,6 @@ function validateAndReplaceUsers(users) {
       email,
       role:         String(u.role || "").trim(),
       name:         String(u.name || existing.name || "").trim(),
-      // Preserve existing passwordHash unless caller explicitly supplies a new one
       passwordHash: u.passwordHash != null
         ? String(u.passwordHash)
         : (existing.passwordHash || ""),
@@ -227,6 +284,13 @@ function validateAndReplaceUsers(users) {
       throw new Error(`Unknown role "${u.role}" for ${u.email}`);
     }
   }
+
+  if (storageMode === "pg") {
+    await rbacPg.replaceUsers(cleaned);
+    cachedConfig = await rbacPg.fetchFullConfig();
+    return cleaned.length;
+  }
+
   cfg.users = cleaned;
   fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2), "utf8");
   invalidateConfigCache();
@@ -234,12 +298,21 @@ function validateAndReplaceUsers(users) {
 }
 
 /**
- * Update the passwordHash for a single user.
  * @param {string} email
- * @param {string} newHash   — already-hashed value from auth.hashPassword()
+ * @param {string} newHash
+ * @returns {Promise<void>}
  */
-function setUserPasswordHash(email, newHash) {
-  const cfg = loadUsersConfigFresh();
+function usesPostgresForUsers() {
+  return storageMode === "pg";
+}
+
+async function setUserPasswordHash(email, newHash) {
+  if (storageMode === "pg") {
+    await rbacPg.setPasswordHash(email, newHash);
+    cachedConfig = await rbacPg.fetchFullConfig();
+    return;
+  }
+  const cfg = loadUsersConfigFromFile();
   const e = String(email || "").trim().toLowerCase();
   const user = (cfg.users || []).find(
     (u) => String(u.email || "").trim().toLowerCase() === e
@@ -263,5 +336,7 @@ module.exports = {
   validateAndReplaceUsers,
   setUserPasswordHash,
   invalidateConfigCache,
+  initStorage,
+  usesPostgresForUsers,
   CONFIG_PATH,
 };

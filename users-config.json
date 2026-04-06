@@ -19,6 +19,12 @@
       "role": "admin",
       "name": "Admin",
       "passwordHash": ""
+    },
+    {
+      "email": "karthikeyanasha24@gmail.com",
+      "role": "manager",
+      "name": "Manager",
+      "passwordHash": ""
     }
   ]
 }
