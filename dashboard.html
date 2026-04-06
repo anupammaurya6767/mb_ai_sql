@@ -196,61 +196,195 @@ function detectChart(rows) {
 }
 
 /* ═══════════════════════════════════════════════
-   SVG BAR CHART
+   SVG BAR CHART  (auto horizontal / vertical)
 ═══════════════════════════════════════════════ */
 function BarChart({ rows, labelCol, valueCols, title }) {
+  // Decide orientation: horizontal when many rows OR long labels
+  const avgLabelLen = rows.reduce((s, r) => s + String(r[labelCol] ?? '').length, 0) / rows.length;
+  const useHorizontal = rows.length > 5 || avgLabelLen > 9;
+  return useHorizontal
+    ? <HBarChart rows={rows} labelCol={labelCol} valueCols={valueCols} title={title} />
+    : <VBarChart rows={rows} labelCol={labelCol} valueCols={valueCols} title={title} />;
+}
+
+/* ── Horizontal bar chart (best for many items / long labels) ── */
+function HBarChart({ rows, labelCol, valueCols, title }) {
   const [tip, setTip] = useState(null);
-  const W = 640, H = 300;
-  const PAD = { top: 24, right: 20, bottom: 62, left: 64 };
-  const iW = W - PAD.left - PAD.right;
-  const iH = H - PAD.top - PAD.bottom;
+  const ROW_H   = 38;
+  const PAD     = { top: 16, right: 80, bottom: 36, left: 160 };
+  const W       = 640;
+  const iH      = rows.length * ROW_H;
+  const H       = iH + PAD.top + PAD.bottom;
+  const iW      = W - PAD.left - PAD.right;
 
-  const data = rows.map(r => ({
-    label: String(r[labelCol] ?? ''),
-    vals: valueCols.map(k => parseFloat(r[k]) || 0),
-  }));
-
-  const maxVal = Math.max(...data.flatMap(d => d.vals), 1);
-  const yMax = maxVal * 1.12;
-  const yTicks = 5;
-
-  const groupW = iW / data.length;
-  const barGap = 2;
-  const barsPerGroup = valueCols.length;
-  const barW = Math.max(4, (groupW / barsPerGroup) - barGap);
+  const allVals = rows.flatMap(r => valueCols.map(k => parseFloat(r[k]) || 0));
+  const xMax    = Math.max(...allVals, 1) * 1.12;
+  const xTicks  = 5;
+  const barsN   = valueCols.length;
+  const barH    = Math.max(8, Math.min(24, (ROW_H - 10) / barsN));
 
   return (
     <div className="fade-in">
-      {title && <p className="text-xs font-semibold text-slate-500 mb-3 uppercase tracking-wide">{title}</p>}
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{maxHeight:300, display:'block'}}>
-        {/* Y grid + labels */}
-        {Array.from({length: yTicks + 1}, (_, i) => {
-          const frac = i / yTicks;
-          const y = PAD.top + iH - frac * iH;
-          const val = frac * yMax;
+      {title && <p className="text-xs font-semibold text-slate-400 mb-3 uppercase tracking-wider">{title}</p>}
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{display:'block', maxHeight: Math.min(H, 520)}}>
+
+        {/* X grid lines + axis labels */}
+        {Array.from({length: xTicks + 1}, (_, i) => {
+          const frac = i / xTicks;
+          const x    = PAD.left + frac * iW;
           return (
             <g key={i}>
-              <line x1={PAD.left} x2={W - PAD.right} y1={y} y2={y} stroke={i === 0 ? '#e2e8f0' : '#f1f5f9'} strokeWidth={i === 0 ? 1.5 : 1}/>
-              <text x={PAD.left - 8} y={y + 4} textAnchor="end" fontSize="10" fill="#94a3b8">{formatNum(val)}</text>
+              <line x1={x} x2={x} y1={PAD.top} y2={PAD.top + iH}
+                stroke={i === 0 ? '#e2e8f0' : '#f1f5f9'} strokeWidth={i === 0 ? 1.5 : 1}/>
+              <text x={x} y={PAD.top + iH + 18} textAnchor="middle" fontSize="10" fill="#94a3b8">
+                {formatNum(frac * xMax)}
+              </text>
+            </g>
+          );
+        })}
+
+        {/* Rows */}
+        {rows.map((r, ri) => {
+          const label   = String(r[labelCol] ?? '');
+          const rowY    = PAD.top + ri * ROW_H;
+          const groupH  = barsN * barH + (barsN - 1) * 3;
+          const groupY  = rowY + (ROW_H - groupH) / 2;
+
+          return (
+            <g key={ri}>
+              {/* Row label */}
+              <text x={PAD.left - 10} y={rowY + ROW_H / 2 + 4}
+                textAnchor="end" fontSize="12" fill="#475569" fontWeight="500">
+                {trunc(label, 20)}
+              </text>
+
+              {/* Background zebra stripe */}
+              {ri % 2 === 0 && (
+                <rect x={PAD.left} y={rowY} width={iW} height={ROW_H} fill="#f9fafb" rx={0}/>
+              )}
+
+              {valueCols.map((k, vi) => {
+                const val      = parseFloat(r[k]) || 0;
+                const barWidth = Math.max(2, (val / xMax) * iW);
+                const barY     = groupY + vi * (barH + 3);
+                const color    = CHART_COLORS[vi % CHART_COLORS.length];
+                const isHov    = tip && tip.ri === ri && tip.vi === vi;
+                return (
+                  <g key={vi}>
+                    {/* Track */}
+                    <rect x={PAD.left} y={barY} width={iW} height={barH}
+                      fill="#f1f5f9" rx={4}/>
+                    {/* Bar */}
+                    <rect x={PAD.left} y={barY} width={barWidth} height={barH}
+                      fill={color} rx={4} opacity={isHov ? 1 : 0.85}
+                      className="chart-bar"
+                      onMouseEnter={() => setTip({ ri, vi, x: PAD.left + barWidth, y: barY, label, key: k, val })}
+                      onMouseLeave={() => setTip(null)}
+                    />
+                    {/* Inline value (only if bar wide enough) */}
+                    {barWidth > 52 && (
+                      <text x={PAD.left + barWidth - 6} y={barY + barH / 2 + 4}
+                        textAnchor="end" fontSize="10" fill="white" fontWeight="700">
+                        {formatNum(val)}
+                      </text>
+                    )}
+                    {barWidth <= 52 && val > 0 && (
+                      <text x={PAD.left + barWidth + 5} y={barY + barH / 2 + 4}
+                        textAnchor="start" fontSize="10" fill="#64748b" fontWeight="600">
+                        {formatNum(val)}
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
+            </g>
+          );
+        })}
+
+        {/* Tooltip */}
+        {tip && (() => {
+          const tx   = Math.min(tip.x + 10, W - 80);
+          const ty   = Math.max(tip.y - 28, PAD.top);
+          const lbl  = `${trunc(tip.key, 16)}: ${formatNum(tip.val)}`;
+          const boxW = lbl.length * 6.8 + 16;
+          return (
+            <g className="chart-tooltip">
+              <rect x={tx} y={ty} width={boxW} height={24} rx={5} fill="#1e293b"/>
+              <text x={tx + boxW / 2} y={ty + 15} textAnchor="middle" fontSize="11" fill="white">{lbl}</text>
+            </g>
+          );
+        })()}
+      </svg>
+
+      {barsN > 1 && (
+        <div className="flex flex-wrap gap-3 mt-3 justify-center">
+          {valueCols.map((k, i) => (
+            <div key={k} className="flex items-center gap-1.5">
+              <div style={{width:10,height:10,backgroundColor:CHART_COLORS[i],borderRadius:3}}/>
+              <span className="text-xs text-slate-500">{k}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Vertical bar chart (best for ≤5 short-label items) ── */
+function VBarChart({ rows, labelCol, valueCols, title }) {
+  const [tip, setTip] = useState(null);
+  const W   = 560, H = 280;
+  const PAD = { top: 20, right: 20, bottom: 52, left: 60 };
+  const iW  = W - PAD.left - PAD.right;
+  const iH  = H - PAD.top - PAD.bottom;
+
+  const data = rows.map(r => ({
+    label: String(r[labelCol] ?? ''),
+    vals:  valueCols.map(k => parseFloat(r[k]) || 0),
+  }));
+
+  const yMax    = Math.max(...data.flatMap(d => d.vals), 1) * 1.14;
+  const yTicks  = 5;
+  const groupW  = iW / data.length;
+  const barsN   = valueCols.length;
+  const barW    = Math.max(12, (groupW * 0.7) / barsN);
+  const barGap  = 3;
+
+  return (
+    <div className="fade-in">
+      {title && <p className="text-xs font-semibold text-slate-400 mb-3 uppercase tracking-wider">{title}</p>}
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{maxHeight:280, display:'block'}}>
+
+        {/* Y grid */}
+        {Array.from({length: yTicks + 1}, (_, i) => {
+          const frac = i / yTicks;
+          const y    = PAD.top + iH - frac * iH;
+          return (
+            <g key={i}>
+              <line x1={PAD.left} x2={W - PAD.right} y1={y} y2={y}
+                stroke={i === 0 ? '#e2e8f0' : '#f1f5f9'} strokeWidth={i === 0 ? 1.5 : 1}/>
+              <text x={PAD.left - 8} y={y + 4} textAnchor="end" fontSize="10" fill="#94a3b8">
+                {formatNum(frac * yMax)}
+              </text>
             </g>
           );
         })}
 
         {/* Bars */}
         {data.map((d, gi) => {
-          const gx = PAD.left + gi * groupW + groupW * 0.1;
+          const cx = PAD.left + gi * groupW + groupW / 2;
+          const totalBarsW = barsN * barW + (barsN - 1) * barGap;
           return d.vals.map((val, vi) => {
-            const x = gx + vi * (barW + barGap);
-            const bh = Math.max(1, (val / yMax) * iH);
-            const y = PAD.top + iH - bh;
+            const x     = cx - totalBarsW / 2 + vi * (barW + barGap);
+            const bh    = Math.max(2, (val / yMax) * iH);
+            const y     = PAD.top + iH - bh;
             const color = CHART_COLORS[vi % CHART_COLORS.length];
             return (
               <rect key={`${gi}-${vi}`}
-                x={x} y={y} width={barW} height={bh}
-                fill={color} rx={3}
+                x={x} y={y} width={barW} height={bh} fill={color} rx={4}
                 className="chart-bar"
-                style={{opacity: tip && tip.gi === gi && tip.vi === vi ? 1 : 0.82}}
-                onMouseEnter={() => setTip({ gi, vi, x: x + barW/2, y, label: d.label, key: valueCols[vi], val })}
+                style={{opacity: tip && tip.gi === gi && tip.vi === vi ? 1 : 0.85}}
+                onMouseEnter={() => setTip({ gi, vi, x: x + barW / 2, y, label: d.label, key: valueCols[vi], val })}
                 onMouseLeave={() => setTip(null)}
               />
             );
@@ -258,32 +392,31 @@ function BarChart({ rows, labelCol, valueCols, title }) {
         })}
 
         {/* X labels */}
-        {data.map((d, gi) => {
-          const x = PAD.left + gi * groupW + groupW / 2;
-          return (
-            <text key={gi} x={x} y={H - PAD.bottom + 18} textAnchor="middle" fontSize="10" fill="#64748b">
-              {trunc(d.label, rows.length > 10 ? 8 : 12)}
-            </text>
-          );
-        })}
+        {data.map((d, gi) => (
+          <text key={gi}
+            x={PAD.left + gi * groupW + groupW / 2}
+            y={H - PAD.bottom + 16}
+            textAnchor="middle" fontSize="11" fill="#64748b">
+            {trunc(d.label, 13)}
+          </text>
+        ))}
 
         {/* Tooltip */}
         {tip && (() => {
-          const tx = Math.min(Math.max(tip.x, 60), W - 60);
-          const ty = Math.max(tip.y - 36, PAD.top + 4);
-          const label = `${trunc(tip.label, 14)}: ${formatNum(tip.val)}`;
-          const boxW = label.length * 6.5 + 16;
+          const tx  = Math.min(Math.max(tip.x, 60), W - 70);
+          const ty  = Math.max(tip.y - 34, PAD.top + 4);
+          const lbl = `${trunc(tip.label, 14)}: ${formatNum(tip.val)}`;
+          const bW  = lbl.length * 6.6 + 16;
           return (
             <g className="chart-tooltip">
-              <rect x={tx - boxW/2} y={ty} width={boxW} height={24} rx={5} fill="#1e293b"/>
-              <text x={tx} y={ty + 15} textAnchor="middle" fontSize="11" fill="white">{label}</text>
+              <rect x={tx - bW / 2} y={ty} width={bW} height={24} rx={5} fill="#1e293b"/>
+              <text x={tx} y={ty + 15} textAnchor="middle" fontSize="11" fill="white">{lbl}</text>
             </g>
           );
         })()}
       </svg>
 
-      {/* Legend for multi-series */}
-      {valueCols.length > 1 && (
+      {barsN > 1 && (
         <div className="flex flex-wrap gap-3 mt-3 justify-center">
           {valueCols.map((k, i) => (
             <div key={k} className="flex items-center gap-1.5">
