@@ -48,6 +48,23 @@
   .nav-item:hover { background:rgba(255,255,255,0.06); color:#e2e8f0; }
   .chip { border:1px solid #e2e8f0; border-radius:20px; padding:5px 14px; font-size:11.5px; background:white; cursor:pointer; transition:all 0.13s; color:#475569; white-space:nowrap; }
   .chip:hover { border-color:#6366f1; color:#6366f1; background:#eef2ff; }
+  /* Bottom nav safe area (iPhone X+) */
+  .pb-safe { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  /* Mobile: make tables scrollable */
+  .table-scroll { overflow-x:auto; -webkit-overflow-scrolling:touch; }
+  /* Responsive grid utilities */
+  .grid-stats { display:grid; gap:12px; grid-template-columns: repeat(2,1fr); }
+  @media (min-width:640px) { .grid-stats { grid-template-columns: repeat(4,1fr); } }
+  .grid-2col { display:grid; gap:12px; grid-template-columns: 1fr; }
+  @media (min-width:480px) { .grid-2col { grid-template-columns: repeat(2,1fr); } }
+  /* Touch target sizing for mobile */
+  @media (max-width:639px) {
+    .btn-primary, .btn-ghost { padding:10px 16px; font-size:14px; }
+    .input-base { padding:11px 14px; font-size:15px; }
+    .data-table th { padding:10px 12px; }
+    .data-table td { padding:9px 12px; font-size:13px; }
+    .chip { padding:7px 14px; font-size:12px; }
+  }
 </style>
 <script>tailwind.config = {theme:{extend:{colors:{brand:'#6366f1',brandDark:'#4f46e5'}}}}</script>
 </head>
@@ -89,6 +106,23 @@ const ROLE_COLORS_LIGHT = {
   manager: "bg-indigo-50 text-indigo-700",
   viewer:  "bg-slate-100 text-slate-600",
 };
+
+/* ═══════════════════════════════════════════════
+   RESPONSIVE HOOK
+═══════════════════════════════════════════════ */
+function useBreakpoint() {
+  const get = () => {
+    const w = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    return { mobile: w < 640, tablet: w >= 640 && w < 1024, desktop: w >= 1024 };
+  };
+  const [bp, setBp] = useState(get);
+  useEffect(() => {
+    const fn = () => setBp(get());
+    window.addEventListener('resize', fn);
+    return () => window.removeEventListener('resize', fn);
+  }, []);
+  return bp;
+}
 
 /* ═══════════════════════════════════════════════
    AUTH STORAGE
@@ -722,7 +756,7 @@ function StatsBar({ rows }) {
   });
 
   return (
-    <div className="grid gap-3 mb-4" style={{gridTemplateColumns:`repeat(${Math.min(stats.length,4)},1fr)`}}>
+    <div className="grid-stats mb-4">
       {stats.map((s, i) => (
         <div key={s.key} className="stat-card">
           <p className="text-xs text-slate-400 font-medium truncate mb-1">{s.key}</p>
@@ -978,14 +1012,16 @@ function ExplorerPanel({ auth, onAskAI }) {
         <p className="text-sm text-slate-500 mt-0.5">Browse tables and views in your ERP database.</p>
       </div>
 
-      <div className="flex gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row">
         <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="Search tables & views…" className="input-base flex-1" />
-        {["all","views","tables"].map(t => (
-          <button key={t} onClick={() => setType(t)}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all ${typeFilter === t ? "btn-primary" : "btn-ghost"}`}>
-            {t[0].toUpperCase() + t.slice(1)}
-          </button>
-        ))}
+        <div className="flex gap-2">
+          {["all","views","tables"].map(t => (
+            <button key={t} onClick={() => setType(t)}
+              className={`flex-1 sm:flex-none px-4 py-2 rounded-xl text-xs font-semibold transition-all ${typeFilter === t ? "btn-primary" : "btn-ghost"}`}>
+              {t[0].toUpperCase() + t.slice(1)}
+            </button>
+          ))}
+        </div>
       </div>
 
       {loading && <div className="flex items-center gap-2.5 text-slate-400 text-sm"><Spinner/>Loading schema…</div>}
@@ -1127,15 +1163,15 @@ function AIQueryPanel({ auth, initialContext }) {
       <div className="card p-5 space-y-3">
         <textarea value={question} onChange={e => setQuestion(e.target.value)}
           onKeyDown={e => { if (e.ctrlKey && e.key === "Enter") run(); }}
-          rows={3} placeholder="e.g. Top 10 products by total sales this month…  (Ctrl+Enter to run)"
+          rows={3} placeholder="e.g. Top 10 products by total sales this month…"
           className="input-base resize-none font-mono text-sm leading-relaxed" />
 
-        <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
           <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer select-none">
             <input type="checkbox" checked={totals} onChange={e => setTotals(e.target.checked)} className="rounded accent-indigo-600" />
             Add totals row
           </label>
-          <button onClick={() => run()} disabled={loading} className="btn-primary">
+          <button onClick={() => run()} disabled={loading} className="btn-primary justify-center sm:justify-start">
             {loading ? <><Spinner size={14} color="white"/>Running…</> : "✨ Ask AI"}
           </button>
         </div>
@@ -1271,7 +1307,7 @@ function DataPanel({ auth }) {
       {error && <Alert type="error" msg={error} onClose={() => setError("")} />}
 
       <div className="card p-5 space-y-3">
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid-2col">
           <div>
             <label className="block text-xs font-semibold text-slate-500 mb-1.5">Dataset</label>
             <select value={dataset} onChange={e => setDataset(e.target.value)} className="input-base">
@@ -1294,7 +1330,7 @@ function DataPanel({ auth }) {
           </div>
         )}
         {f.date?.enabled && !fySelect && (
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid-2col">
             <div><label className="block text-xs font-semibold text-slate-500 mb-1.5">From (dd.mm.yyyy)</label><input type="text" value={dateFrom} onChange={e => setFrom(e.target.value)} placeholder="01.04.2025" className="input-base" /></div>
             <div><label className="block text-xs font-semibold text-slate-500 mb-1.5">To (dd.mm.yyyy)</label><input type="text" value={dateTo} onChange={e => setTo(e.target.value)} placeholder="31.03.2026" className="input-base" /></div>
           </div>
@@ -1450,7 +1486,7 @@ function AdminPanel({ auth }) {
       {showAdd && (
         <form onSubmit={addUser} className="card p-5 space-y-3 fade-in" style={{borderTop:'3px solid #6366f1'}}>
           <p className="text-sm font-bold text-slate-700">New user</p>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid-2col">
             <div><label className="block text-xs font-semibold text-slate-500 mb-1.5">Email</label>
               <input type="email" required value={newUser.email} onChange={e => setNewUser({...newUser, email: e.target.value})} className="input-base" placeholder="user@company.com" /></div>
             <div><label className="block text-xs font-semibold text-slate-500 mb-1.5">Name</label>
@@ -1472,7 +1508,8 @@ function AdminPanel({ auth }) {
         ? <div className="flex items-center gap-2.5 text-slate-400 text-sm py-6"><Spinner/>Loading users…</div>
         : (
           <div className="card overflow-hidden">
-            <table className="w-full text-sm">
+            <div className="table-scroll">
+            <table className="w-full text-sm" style={{minWidth:560}}>
               <thead>
                 <tr className="text-xs text-slate-400 font-semibold uppercase tracking-wide border-b border-slate-100 bg-slate-50/80">
                   <th className="text-left px-5 py-3.5">Name / Email</th>
@@ -1521,6 +1558,7 @@ function AdminPanel({ auth }) {
                 })}
               </tbody>
             </table>
+            </div>{/* end table-scroll */}
             <div className="px-5 py-3.5 border-t border-slate-100 flex justify-end bg-slate-50/50">
               <button onClick={() => saveUsers(users)} disabled={saving} className="btn-primary">
                 {saving ? "Saving…" : "Save role changes"}
@@ -1540,7 +1578,7 @@ function RoleInfo({ roles }) {
   return (
     <div className="card p-5">
       <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-4">Role definitions</p>
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className="grid gap-3" style={{gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))'}}>
         {Object.entries(roles).map(([role, def]) => (
           <div key={role} className="bg-slate-50 rounded-xl p-4 border border-slate-100">
             <span className={`badge mb-2 ${ROLE_COLORS_LIGHT[role] || "bg-slate-100 text-slate-700"}`}>{role}</span>
@@ -1637,124 +1675,198 @@ function Dashboard({ auth, onLogout }) {
   const [aiContext, setAiContext]      = useState(null);
   const [showChangePwd, setChangePwd] = useState(auth.firstRun);
   const [sidebarOpen, setSidebar]     = useState(true);
+  const [drawerOpen, setDrawer]       = useState(false);
+  const { mobile, tablet, desktop }   = useBreakpoint();
+
+  // Collapse sidebar automatically on tablet
+  useEffect(() => { if (tablet) setSidebar(false); if (desktop) setSidebar(true); }, [tablet, desktop]);
 
   function handleAskAI(table, label) { setAiContext({ table, label }); setSection("ai"); }
+  function navigate(key) { setSection(key); setDrawer(false); }
 
-  const features   = auth.features || [];
-  const visibleNav = NAV_ITEMS.filter(n => !n.feature || features.includes(n.feature));
-  const currentNav = NAV_ITEMS.find(n => n.key === section);
+  const features    = auth.features || [];
+  const visibleNav  = NAV_ITEMS.filter(n => !n.feature || features.includes(n.feature));
+  const currentNav  = NAV_ITEMS.find(n => n.key === section);
+  const avatarLetter = (auth.name || auth.email || "?")[0].toUpperCase();
+
+  // Sidebar visibility: hidden on mobile
+  const showDesktopSidebar = !mobile;
+  const sideW = (mobile || (!sidebarOpen && !tablet)) ? "w-14" : sidebarOpen ? "w-56" : "w-14";
 
   return (
     <div className="flex h-screen overflow-hidden" style={{background:'#f8fafc'}}>
 
-      {/* Dark Sidebar */}
-      <aside className={`${sidebarOpen ? "w-56" : "w-14"} flex-shrink-0 flex flex-col transition-all duration-200 overflow-hidden`}
-        style={{background:'#0f172a',borderRight:'1px solid rgba(255,255,255,0.06)'}}>
-
-        {/* Logo */}
-        <div className={`h-14 flex items-center gap-3 border-b flex-shrink-0 ${sidebarOpen ? 'px-4' : 'px-3 justify-center'}`}
-          style={{borderColor:'rgba(255,255,255,0.07)'}}>
-          <div className="w-8 h-8 rounded-xl flex items-center justify-center text-white font-bold text-sm flex-shrink-0"
-            style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)',boxShadow:'0 2px 8px rgba(99,102,241,0.5)'}}>E</div>
-          {sidebarOpen && (
-            <div>
-              <p className="font-bold text-white text-sm leading-tight">ERP Connect</p>
-              <p className="text-xs" style={{color:'rgba(255,255,255,0.3)'}}>Dashboard</p>
+      {/* ── Mobile Drawer Overlay ── */}
+      {mobile && drawerOpen && (
+        <div className="fixed inset-0 z-50 flex" onClick={() => setDrawer(false)}>
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
+          <aside className="relative z-10 w-72 max-w-[85vw] h-full flex flex-col slide-in"
+            style={{background:'#0f172a',boxShadow:'4px 0 32px rgba(0,0,0,0.4)'}}
+            onClick={e => e.stopPropagation()}>
+            {/* Logo */}
+            <div className="h-16 flex items-center gap-3 px-5 border-b flex-shrink-0" style={{borderColor:'rgba(255,255,255,0.07)'}}>
+              <div className="w-9 h-9 rounded-xl flex items-center justify-center text-white font-bold flex-shrink-0"
+                style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)'}}>E</div>
+              <div>
+                <p className="font-bold text-white text-sm">ERP Connect</p>
+                <p className="text-xs" style={{color:'rgba(255,255,255,0.3)'}}>Dashboard</p>
+              </div>
+              <button onClick={() => setDrawer(false)} className="ml-auto text-slate-500 hover:text-slate-300 text-xl p-1">✕</button>
             </div>
-          )}
-        </div>
-
-        {/* Nav */}
-        <nav className="flex-1 py-2 overflow-y-auto">
-          {visibleNav.map(n => (
-            <button key={n.key} onClick={() => setSection(n.key)}
-              className={`nav-item sidebar-item w-full flex items-center gap-3 py-2.5 text-sm font-medium
-                ${sidebarOpen ? 'px-4' : 'px-0 justify-center'}
-                ${section === n.key ? 'nav-active' : 'text-slate-400'}`}
-              title={!sidebarOpen ? n.label : undefined}>
-              <span className="text-base flex-shrink-0">{n.icon}</span>
-              {sidebarOpen && <span>{n.label}</span>}
-            </button>
-          ))}
-        </nav>
-
-        {/* User info + logout */}
-        <div className="flex-shrink-0 p-3 border-t" style={{borderColor:'rgba(255,255,255,0.07)'}}>
-          {sidebarOpen ? (
-            <div>
-              <div className="flex items-center gap-2.5 mb-2">
-                <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 font-bold text-xs text-white"
-                  style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)'}}>
-                  {(auth.name || auth.email || "?")[0].toUpperCase()}
-                </div>
+            {/* Nav */}
+            <nav className="flex-1 py-3 overflow-y-auto">
+              {visibleNav.map(n => (
+                <button key={n.key} onClick={() => navigate(n.key)}
+                  className={`nav-item sidebar-item w-full flex items-center gap-3.5 px-5 py-3.5 text-sm font-medium
+                    ${section === n.key ? 'nav-active' : 'text-slate-400'}`}>
+                  <span className="text-lg flex-shrink-0">{n.icon}</span>
+                  <span>{n.label}</span>
+                </button>
+              ))}
+            </nav>
+            {/* User footer */}
+            <div className="flex-shrink-0 p-5 border-t space-y-4" style={{borderColor:'rgba(255,255,255,0.07)'}}>
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-bold flex-shrink-0"
+                  style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)'}}>{avatarLetter}</div>
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-white truncate">{auth.name}</p>
+                  <p className="text-sm font-semibold text-white truncate">{auth.name}</p>
                   <p className="text-xs truncate" style={{color:'rgba(255,255,255,0.35)'}}>{auth.email}</p>
                 </div>
               </div>
-              <div className="flex items-center gap-1 mb-2.5">
-                <span className={`badge ${ROLE_COLORS[auth.role] || "bg-slate-500/15 text-slate-400"}`}>{auth.role}</span>
-              </div>
-              <div className="flex gap-1">
-                <button onClick={() => setChangePwd(true)}
-                  className="flex-1 text-xs py-1.5 rounded-lg text-center transition-colors"
-                  style={{background:'rgba(255,255,255,0.06)',color:'rgba(255,255,255,0.5)'}}
-                  onMouseEnter={e => e.target.style.background='rgba(255,255,255,0.1)'}
-                  onMouseLeave={e => e.target.style.background='rgba(255,255,255,0.06)'}>🔒</button>
+              <span className={`badge ${ROLE_COLORS[auth.role] || "bg-slate-500/15 text-slate-400"}`}>{auth.role}</span>
+              <div className="flex gap-2 pt-1">
+                <button onClick={() => { setChangePwd(true); setDrawer(false); }}
+                  className="flex-1 py-2.5 rounded-xl text-xs font-semibold text-center"
+                  style={{background:'rgba(255,255,255,0.08)',color:'rgba(255,255,255,0.65)'}}>🔒 Password</button>
                 <button onClick={() => { clearAuth(); onLogout(); }}
-                  className="flex-1 text-xs py-1.5 rounded-lg text-center transition-colors"
-                  style={{background:'rgba(255,255,255,0.06)',color:'rgba(255,255,255,0.5)'}}
-                  onMouseEnter={e => { e.target.style.background='rgba(239,68,68,0.2)'; e.target.style.color='#fca5a5'; }}
-                  onMouseLeave={e => { e.target.style.background='rgba(255,255,255,0.06)'; e.target.style.color='rgba(255,255,255,0.5)'; }}>Out</button>
+                  className="flex-1 py-2.5 rounded-xl text-xs font-semibold text-center"
+                  style={{background:'rgba(239,68,68,0.15)',color:'#fca5a5'}}>Sign out</button>
               </div>
             </div>
-          ) : (
-            <button onClick={() => { clearAuth(); onLogout(); }}
-              className="w-full text-lg transition-colors"
-              style={{color:'rgba(255,255,255,0.4)'}}
-              onMouseEnter={e => e.target.style.color='#fca5a5'}
-              onMouseLeave={e => e.target.style.color='rgba(255,255,255,0.4)'}
-              title="Logout">→</button>
-          )}
+          </aside>
         </div>
-      </aside>
+      )}
 
-      {/* Main Content */}
+      {/* ── Desktop / Tablet Sidebar ── */}
+      {showDesktopSidebar && (
+        <aside className={`${sidebarOpen ? "w-56" : "w-14"} flex-shrink-0 flex flex-col transition-all duration-200 overflow-hidden`}
+          style={{background:'#0f172a',borderRight:'1px solid rgba(255,255,255,0.06)'}}>
+          {/* Logo */}
+          <div className={`h-14 flex items-center gap-3 border-b flex-shrink-0 ${sidebarOpen ? 'px-4' : 'px-3 justify-center'}`}
+            style={{borderColor:'rgba(255,255,255,0.07)'}}>
+            <div className="w-8 h-8 rounded-xl flex items-center justify-center text-white font-bold text-sm flex-shrink-0"
+              style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)',boxShadow:'0 2px 8px rgba(99,102,241,0.5)'}}>E</div>
+            {sidebarOpen && (
+              <div>
+                <p className="font-bold text-white text-sm leading-tight">ERP Connect</p>
+                <p className="text-xs" style={{color:'rgba(255,255,255,0.3)'}}>Dashboard</p>
+              </div>
+            )}
+          </div>
+          {/* Nav */}
+          <nav className="flex-1 py-2 overflow-y-auto">
+            {visibleNav.map(n => (
+              <button key={n.key} onClick={() => setSection(n.key)}
+                className={`nav-item sidebar-item w-full flex items-center gap-3 py-2.5 text-sm font-medium
+                  ${sidebarOpen ? 'px-4' : 'px-0 justify-center'}
+                  ${section === n.key ? 'nav-active' : 'text-slate-400'}`}
+                title={!sidebarOpen ? n.label : undefined}>
+                <span className="text-base flex-shrink-0">{n.icon}</span>
+                {sidebarOpen && <span>{n.label}</span>}
+              </button>
+            ))}
+          </nav>
+          {/* User */}
+          <div className="flex-shrink-0 p-3 border-t" style={{borderColor:'rgba(255,255,255,0.07)'}}>
+            {sidebarOpen ? (
+              <div>
+                <div className="flex items-center gap-2.5 mb-2">
+                  <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 font-bold text-xs text-white"
+                    style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)'}}>{avatarLetter}</div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-white truncate">{auth.name}</p>
+                    <p className="text-xs truncate" style={{color:'rgba(255,255,255,0.35)'}}>{auth.email}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 mb-2.5">
+                  <span className={`badge ${ROLE_COLORS[auth.role] || "bg-slate-500/15 text-slate-400"}`}>{auth.role}</span>
+                </div>
+                <div className="flex gap-1">
+                  <button onClick={() => setChangePwd(true)}
+                    className="flex-1 text-xs py-1.5 rounded-lg text-center transition-colors"
+                    style={{background:'rgba(255,255,255,0.06)',color:'rgba(255,255,255,0.5)'}}
+                    onMouseEnter={e => e.target.style.background='rgba(255,255,255,0.1)'}
+                    onMouseLeave={e => e.target.style.background='rgba(255,255,255,0.06)'}>🔒</button>
+                  <button onClick={() => { clearAuth(); onLogout(); }}
+                    className="flex-1 text-xs py-1.5 rounded-lg text-center transition-colors"
+                    style={{background:'rgba(255,255,255,0.06)',color:'rgba(255,255,255,0.5)'}}
+                    onMouseEnter={e => { e.target.style.background='rgba(239,68,68,0.2)'; e.target.style.color='#fca5a5'; }}
+                    onMouseLeave={e => { e.target.style.background='rgba(255,255,255,0.06)'; e.target.style.color='rgba(255,255,255,0.5)'; }}>Out</button>
+                </div>
+              </div>
+            ) : (
+              <button onClick={() => { clearAuth(); onLogout(); }} className="w-full text-lg transition-colors"
+                style={{color:'rgba(255,255,255,0.4)'}}
+                onMouseEnter={e => e.target.style.color='#fca5a5'}
+                onMouseLeave={e => e.target.style.color='rgba(255,255,255,0.4)'}
+                title="Logout">→</button>
+            )}
+          </div>
+        </aside>
+      )}
+
+      {/* ── Main Content ── */}
       <main className="flex-1 overflow-y-auto flex flex-col min-w-0">
         {/* Top bar */}
-        <header className="h-14 bg-white border-b border-slate-100 flex items-center px-5 gap-4 sticky top-0 z-10 flex-shrink-0"
-          style={{boxShadow:'0 1px 8px rgba(0,0,0,0.04)'}}>
-          <button onClick={() => setSidebar(!sidebarOpen)}
-            className="text-slate-400 hover:text-slate-700 transition-colors p-1.5 rounded-lg hover:bg-slate-100">
+        <header className="h-14 bg-white border-b border-slate-100 flex items-center gap-3 sticky top-0 z-20 flex-shrink-0"
+          style={{boxShadow:'0 1px 8px rgba(0,0,0,0.04)',padding:'0 16px'}}>
+
+          {/* Hamburger */}
+          <button onClick={() => mobile ? setDrawer(true) : setSidebar(s => !s)}
+            className="text-slate-400 hover:text-slate-700 transition-colors p-2 rounded-lg hover:bg-slate-100 flex-shrink-0">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
               <rect y="2" width="16" height="1.5" rx="0.75"/>
               <rect y="7.25" width="16" height="1.5" rx="0.75"/>
               <rect y="12.5" width="16" height="1.5" rx="0.75"/>
             </svg>
           </button>
-          <div className="flex items-center gap-2">
-            <span className="text-base">{currentNav?.icon}</span>
-            <span className="font-semibold text-slate-700 text-sm">{currentNav?.label}</span>
+
+          {/* Title */}
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-base flex-shrink-0">{currentNav?.icon}</span>
+            <span className="font-semibold text-slate-700 text-sm truncate">{currentNav?.label}</span>
           </div>
 
-          {/* First-run banner */}
-          {auth.firstRun && !showChangePwd && (
-            <div className="ml-4 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-700 fade-in">
-              <span>⚠ Please set a permanent password</span>
-              <button onClick={() => setChangePwd(true)} className="font-semibold hover:underline">Change now</button>
+          {/* First-run banner — hidden on mobile (too cramped) */}
+          {auth.firstRun && !showChangePwd && !mobile && (
+            <div className="hidden sm:flex ml-2 items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-700 fade-in flex-shrink-0">
+              <span>⚠ Set a permanent password</span>
+              <button onClick={() => setChangePwd(true)} className="font-semibold hover:underline">Now</button>
             </div>
           )}
 
-          <div className="ml-auto flex items-center gap-3">
-            <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-400">
-              <div className="w-2 h-2 rounded-full bg-emerald-400"/>
-              <span>Connected</span>
-            </div>
+          <div className="ml-auto flex items-center gap-2 flex-shrink-0">
+            {/* Online dot — hide on mobile */}
+            {!mobile && (
+              <div className="flex items-center gap-1.5 text-xs text-slate-400">
+                <div className="w-2 h-2 rounded-full bg-emerald-400"/>
+                <span>Connected</span>
+              </div>
+            )}
+            {/* Mobile: avatar opens drawer */}
+            {mobile && (
+              <button onClick={() => setDrawer(true)}
+                className="w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs text-white flex-shrink-0"
+                style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)'}}>
+                {avatarLetter}
+              </button>
+            )}
           </div>
         </header>
 
         {/* Panel content */}
-        <div className="flex-1 p-6 max-w-5xl w-full mx-auto">
+        <div className={`flex-1 max-w-5xl w-full mx-auto ${mobile ? 'p-4 pb-24' : 'p-6'}`}>
           {section === "ai"       && <AIQueryPanel key="ai" auth={auth} initialContext={aiContext} />}
           {section === "data"     && <DataPanel auth={auth} />}
           {section === "explorer" && <ExplorerPanel auth={auth} onAskAI={handleAskAI} />}
@@ -1763,6 +1875,24 @@ function Dashboard({ auth, onLogout }) {
           {section === "settings" && <SettingsPanel auth={auth} />}
         </div>
       </main>
+
+      {/* ── Mobile Bottom Navigation ── */}
+      {mobile && (
+        <nav className="fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around pb-safe"
+          style={{background:'#0f172a',borderTop:'1px solid rgba(255,255,255,0.08)',minHeight:60,boxShadow:'0 -4px 24px rgba(0,0,0,0.35)'}}>
+          {visibleNav.slice(0, 5).map(n => (
+            <button key={n.key} onClick={() => setSection(n.key)}
+              className="flex flex-col items-center gap-0.5 py-2 px-1 flex-1 transition-all"
+              style={{color: section === n.key ? '#a5b4fc' : 'rgba(255,255,255,0.38)'}}>
+              <span className="text-xl leading-none">{n.icon}</span>
+              <span className="text-[10px] font-medium leading-tight">{n.label.length > 7 ? n.label.slice(0,7) : n.label}</span>
+              {section === n.key && (
+                <div className="w-4 h-0.5 rounded-full mt-0.5" style={{background:'#6366f1'}}/>
+              )}
+            </button>
+          ))}
+        </nav>
+      )}
 
       {showChangePwd && <ChangePasswordModal auth={auth} onClose={() => { setChangePwd(false); clearAuth(); onLogout(); }} />}
     </div>
