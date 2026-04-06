@@ -432,11 +432,11 @@ app.post("/api/auth/login", (req, res) => {
     (u) => String(u.email || "").trim().toLowerCase() === email
   );
   if (!userEntry) {
-    return res.status(401).json({ error: "invalid_credentials", message: "Invalid email or password." });
+    return res.status(401).json({ error: "unknown_user", message: "Invalid email or password." });
   }
   const { ok, firstRun } = auth.checkUserPassword(password, userEntry);
   if (!ok) {
-    return res.status(401).json({ error: "invalid_credentials", message: "Invalid email or password." });
+    return res.status(401).json({ error: "wrong_password", message: "Invalid email or password." });
   }
   const roleDef = cfg.roles?.[userEntry.role];
   const features = roleDef?.features || [];
@@ -467,7 +467,13 @@ app.post("/api/auth/change-password", rbac.rbacMiddleware, async (req, res) => {
   const email       = req.rbac?.email;
   const currentPwd  = String(req.body?.currentPassword || "").trim();
   const newPwd      = String(req.body?.newPassword      || "").trim();
-  if (!email || !currentPwd || !newPwd) {
+  if (!email) {
+    return res.status(401).json({
+      error: "unauthorized",
+      message: "Send Authorization: Bearer <token> from a logged-in session.",
+    });
+  }
+  if (!currentPwd || !newPwd) {
     return res.status(400).json({ error: "missing_fields", message: "currentPassword and newPassword are required." });
   }
   if (newPwd.length < 8) {

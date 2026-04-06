@@ -131,8 +131,8 @@ function getRoleForEmail(email) {
 
 function rbacMiddleware(req, res, next) {
   const p = req.path || "";
-  // Skip RBAC for health and all auth routes (login, change-password)
-  if (!p.startsWith("/api/") || p === "/api/health" || p.startsWith("/api/auth/")) {
+  // Skip RBAC for health and login only. change-password needs Bearer → req.rbac.email.
+  if (!p.startsWith("/api/") || p === "/api/health" || p === "/api/auth/login") {
     return next();
   }
   if (!rbacEnabled()) {

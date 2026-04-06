@@ -111,7 +111,56 @@ async function initAndLoad(configPath) {
   }
 
   await syncRolesFromFile(configPath);
+  await syncMissingUsersFromFile(configPath);
   return fetchFullConfig();
+}
+
+/**
+ * Add users that exist in users-config.json but not yet in Postgres.
+ * Bootstrap only runs when roles table was empty; this catches new rows added to Git later.
+ */
+async function syncMissingUsersFromFile(configPath) {
+  if (!pool || !fs.existsSync(configPath)) {
+    return;
+  }
+  let cfg;
+  try {
+    cfg = JSON.parse(fs.readFileSync(configPath, "utf8"));
+  } catch (_) {
+    return;
+  }
+  const roles = cfg.roles || {};
+  const users = cfg.users || [];
+  const client = await pool.connect();
+  try {
+    for (const u of users) {
+      const email = String(u.email || "").trim();
+      const role = String(u.role || "").trim();
+      if (!email || !role || !roles[role]) {
+        continue;
+      }
+      const exists = await client.query(
+        "SELECT 1 FROM erp_rbac_users WHERE lower(email) = lower($1) LIMIT 1",
+        [email]
+      );
+      if (exists.rowCount > 0) {
+        continue;
+      }
+      await client.query(
+        `INSERT INTO erp_rbac_users (email, role_key, name, password_hash)
+         VALUES ($1, $2, $3, $4)`,
+        [
+          email,
+          role,
+          String(u.name || "").trim(),
+          String(u.passwordHash != null ? u.passwordHash : ""),
+        ]
+      );
+      console.log("[rbac-pg] Inserted user from users-config.json (was missing in DB):", email);
+    }
+  } finally {
+    client.release();
+  }
 }
 
 /** Keep role definitions in sync with repo `users-config.json` on each deploy. */
