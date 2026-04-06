@@ -3,47 +3,68 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>ERP Connector Dashboard</title>
-<!-- Avoid file:// — browsers block cross-frame/file origins. Serve over http, e.g. npx serve . then open /dashboard.html -->
+<title>ERP Connector · Dashboard</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
 <style>
-  body { font-family: 'Inter', 'Google Sans', system-ui, sans-serif; }
-  .spin { animation: spin 0.7s linear infinite; }
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+  *, *::before, *::after { box-sizing: border-box; }
+  body { font-family: 'Inter', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  .spin { animation: spin 0.75s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .fade-in { animation: fadeIn 0.2s ease; }
-  @keyframes fadeIn { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }
+  .fade-in { animation: fadeIn 0.22s ease; }
+  @keyframes fadeIn { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:none; } }
+  .slide-in { animation: slideIn 0.2s ease; }
+  @keyframes slideIn { from { opacity:0; transform:translateX(-6px); } to { opacity:1; transform:none; } }
   pre, code, .mono { font-family: 'Cascadia Code', 'Fira Code', ui-monospace, monospace; }
   ::-webkit-scrollbar { width:5px; height:5px; }
-  ::-webkit-scrollbar-thumb { background:#cbd5e1; border-radius:9px; }
-  .sidebar-item { transition: background 0.12s, color 0.12s; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background:#334155; border-radius:9px; }
+  .sidebar-item { transition: all 0.13s ease; }
   .data-table { border-collapse: collapse; width: 100%; }
-  .data-table th { background:#f1f5f9; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:#64748b; padding:8px 12px; border-bottom:2px solid #e2e8f0; white-space:nowrap; position:sticky;top:0;z-index:2; }
-  .data-table td { font-size:12px; padding:7px 12px; border-bottom:1px solid #f1f5f9; white-space:nowrap; max-width:220px; overflow:hidden; text-overflow:ellipsis; }
+  .data-table th { background:#f8fafc; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; color:#64748b; padding:9px 14px; border-bottom:2px solid #e2e8f0; white-space:nowrap; position:sticky;top:0;z-index:2; }
+  .data-table td { font-size:12.5px; padding:8px 14px; border-bottom:1px solid #f1f5f9; white-space:nowrap; max-width:240px; overflow:hidden; text-overflow:ellipsis; color:#334155; }
   .data-table tr:hover td { background:#f8fafc; }
+  .data-table tr:nth-child(even) td { background: #fafbfc; }
+  .data-table tr:nth-child(even):hover td { background:#f1f5f9; }
   .data-table tr:last-child td { border-bottom:none; }
+  .chart-tooltip { pointer-events:none; filter: drop-shadow(0 2px 6px rgba(0,0,0,0.15)); }
+  .chart-bar { transition: opacity 0.12s; cursor: pointer; }
+  .chart-bar:hover { opacity: 1 !important; }
+  .input-base { width:100%; border:1px solid #e2e8f0; border-radius:10px; padding:9px 13px; font-size:13px; outline:none; background:white; transition: border-color 0.15s, box-shadow 0.15s; }
+  .input-base:focus { border-color:#6366f1; box-shadow: 0 0 0 3px rgba(99,102,241,0.12); }
+  .btn-primary { background:#6366f1; color:white; font-weight:600; border-radius:10px; padding:9px 20px; font-size:13px; display:inline-flex; align-items:center; gap:6px; transition:all 0.15s; cursor:pointer; border:none; }
+  .btn-primary:hover { background:#4f46e5; transform:translateY(-1px); box-shadow:0 4px 12px rgba(99,102,241,0.3); }
+  .btn-primary:disabled { opacity:0.5; transform:none; box-shadow:none; cursor:not-allowed; }
+  .btn-ghost { background:transparent; border:1px solid #e2e8f0; color:#64748b; font-weight:500; border-radius:10px; padding:8px 16px; font-size:13px; transition:all 0.13s; cursor:pointer; }
+  .btn-ghost:hover { background:#f8fafc; border-color:#cbd5e1; color:#334155; }
+  .card { background:white; border-radius:16px; border:1px solid #f1f5f9; box-shadow:0 1px 4px rgba(0,0,0,0.04), 0 4px 16px rgba(0,0,0,0.03); }
+  .badge { display:inline-flex; align-items:center; font-size:11px; font-weight:600; padding:2px 10px; border-radius:20px; }
+  .stat-card { background:white; border-radius:14px; border:1px solid #f1f5f9; padding:18px; box-shadow:0 1px 4px rgba(0,0,0,0.04); }
+  .gradient-text { background: linear-gradient(135deg, #6366f1, #8b5cf6); -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text; }
+  .nav-active { background:linear-gradient(90deg,rgba(99,102,241,0.15),rgba(99,102,241,0.05)); color:#c7d2fe; border-right:2px solid #6366f1; }
+  .nav-item:hover { background:rgba(255,255,255,0.06); color:#e2e8f0; }
+  .chip { border:1px solid #e2e8f0; border-radius:20px; padding:5px 14px; font-size:11.5px; background:white; cursor:pointer; transition:all 0.13s; color:#475569; white-space:nowrap; }
+  .chip:hover { border-color:#6366f1; color:#6366f1; background:#eef2ff; }
 </style>
-<script>tailwind.config = { theme: { extend: { colors: { brand: '#1a73e8' } } } }</script>
+<script>tailwind.config = {theme:{extend:{colors:{brand:'#6366f1',brandDark:'#4f46e5'}}}}</script>
 </head>
 <body class="bg-slate-50 text-slate-800">
 <div id="root"></div>
 
 <script type="text/babel">
-const { useState, useEffect, useRef, useCallback } = React;
+const { useState, useEffect, useRef, useCallback, useMemo } = React;
 
-/* ═══════════════════════════════════════════════════════════
+/* ═══════════════════════════════════════════════
    CONFIGURATION
-═══════════════════════════════════════════════════════════ */
+═══════════════════════════════════════════════ */
 const DEFAULT_API = "https://mb-ai-sql-v8wk.onrender.com";
-function getApiBase() {
-  return (localStorage.getItem("erp_api_base") || DEFAULT_API).replace(/\/+$/, "");
-}
-/** Same as Apps Script ERP_API_KEY — required on Render if env API_KEY is set. */
-function getApiKey() {
-  return String(localStorage.getItem("erp_api_key") || "").trim();
-}
+function getApiBase() { return (localStorage.getItem("erp_api_base") || DEFAULT_API).replace(/\/+$/, ""); }
+function getApiKey()  { return String(localStorage.getItem("erp_api_key") || "").trim(); }
+
+const CHART_COLORS = ['#6366f1','#10b981','#f59e0b','#ef4444','#8b5cf6','#06b6d4','#f97316','#84cc16','#ec4899','#14b8a6'];
 
 const AI_SUGGESTIONS = [
   "Top 10 products by total sales amount",
@@ -59,24 +80,27 @@ const AI_SUGGESTIONS = [
 ];
 
 const ROLE_COLORS = {
-  admin:   "bg-red-100 text-red-700",
-  manager: "bg-blue-100 text-blue-700",
+  admin:   "bg-red-500/15 text-red-400",
+  manager: "bg-indigo-500/15 text-indigo-400",
+  viewer:  "bg-slate-500/15 text-slate-400",
+};
+const ROLE_COLORS_LIGHT = {
+  admin:   "bg-red-50 text-red-700",
+  manager: "bg-indigo-50 text-indigo-700",
   viewer:  "bg-slate-100 text-slate-600",
 };
 
-/* ═══════════════════════════════════════════════════════════
+/* ═══════════════════════════════════════════════
    AUTH STORAGE
-═══════════════════════════════════════════════════════════ */
+═══════════════════════════════════════════════ */
 const AUTH_KEY = "erp_auth_v2";
-function loadAuth() {
-  try { return JSON.parse(localStorage.getItem(AUTH_KEY) || "null"); } catch { return null; }
-}
-function saveAuth(a) { localStorage.setItem(AUTH_KEY, JSON.stringify(a)); }
+function loadAuth() { try { return JSON.parse(localStorage.getItem(AUTH_KEY) || "null"); } catch { return null; } }
+function saveAuth(a)  { localStorage.setItem(AUTH_KEY, JSON.stringify(a)); }
 function clearAuth()  { localStorage.removeItem(AUTH_KEY); }
 
-/* ═══════════════════════════════════════════════════════════
+/* ═══════════════════════════════════════════════
    API HELPER
-═══════════════════════════════════════════════════════════ */
+═══════════════════════════════════════════════ */
 async function apiFetch(path, { method = "GET", body, token } = {}) {
   const base = getApiBase();
   const headers = { "Content-Type": "application/json", "ngrok-skip-browser-warning": "true" };
@@ -91,35 +115,437 @@ async function apiFetch(path, { method = "GET", body, token } = {}) {
   return data;
 }
 
-/* ═══════════════════════════════════════════════════════════
-   REUSABLE COMPONENTS
-═══════════════════════════════════════════════════════════ */
-function Spinner({ size = 16 }) {
+/* ═══════════════════════════════════════════════
+   CHART DETECTION ENGINE
+═══════════════════════════════════════════════ */
+function formatNum(n) {
+  const x = parseFloat(n);
+  if (isNaN(x)) return String(n ?? '');
+  if (Math.abs(x) >= 1e9) return (x/1e9).toFixed(1) + 'B';
+  if (Math.abs(x) >= 1e6) return (x/1e6).toFixed(1) + 'M';
+  if (Math.abs(x) >= 1e3) return (x/1e3).toFixed(1) + 'K';
+  return x % 1 === 0 ? String(x) : x.toFixed(2);
+}
+
+function trunc(s, n = 12) {
+  s = String(s ?? '');
+  return s.length > n ? s.slice(0, n - 1) + '…' : s;
+}
+
+function isNumericCol(rows, key, sample = 20) {
+  const slice = rows.slice(0, Math.min(rows.length, sample));
+  let valid = 0, total = 0;
+  for (const r of slice) {
+    const v = r[key];
+    if (v === null || v === undefined || v === '') continue;
+    total++;
+    if (!isNaN(parseFloat(v)) && isFinite(Number(v))) valid++;
+  }
+  return total > 0 && valid / total >= 0.75;
+}
+
+function looksLikeId(rows, key) {
+  // Only flag as an ID if the column NAME signals it — never strip data columns
+  const lk = key.toLowerCase();
+  const nameIsId = /^(id|_id|sno|s_no|rowid|row_id|seq|sequence|refno|ref_no|recno|rec_no)$|(?:^|_)(id|no|num|code|key|seq|ref)$/.test(lk);
+  if (!nameIsId) return false;
+  // Verify all values are unique integers
+  const vals = rows.map(r => r[key]).filter(v => v !== null && v !== undefined);
+  if (!vals.every(v => Number.isInteger(Number(v)))) return false;
+  return new Set(vals).size === vals.length && vals.length > 3;
+}
+
+function detectChart(rows) {
+  if (!rows || rows.length < 2) return null;
+  if (rows.length > 120) return null; // Too many rows for a meaningful chart
+
+  const keys = Object.keys(rows[0]);
+  if (keys.length < 2) return null;
+
+  const numericKeys = keys.filter(k => isNumericCol(rows, k) && !looksLikeId(rows, k));
+  const labelKeys   = keys.filter(k => !numericKeys.includes(k));
+
+  if (numericKeys.length === 0 || labelKeys.length === 0) return null;
+
+  // Make sure there are actual positive values (not all zeros/nulls)
+  const hasMeaningful = numericKeys.some(k =>
+    rows.some(r => {
+      const v = parseFloat(r[k]);
+      return !isNaN(v) && v !== 0;
+    })
+  );
+  if (!hasMeaningful) return null;
+
+  // Prefer a text/name label column over an ID-named column
+  const ID_NAME_PAT = /^(id|_id|sno|s_no|rowid|row_id|seq|sequence|refno|ref_no|recno|rec_no)$|(?:^|_)(id|no|num|code|key|seq|ref)$/;
+  const labelCol = labelKeys.find(k => !ID_NAME_PAT.test(k.toLowerCase())) || labelKeys[0];
+  const valueCols = numericKeys.slice(0, 4); // max 4 series
+  const singleVal = numericKeys[0];
+  const isTimeSeries = /month|year|date|week|quarter|period|day|time|created|updated/i.test(labelCol);
+
+  // 1. Line: time-series label wins over everything
+  if (isTimeSeries && rows.length >= 3) {
+    return { type: 'line', labelCol, valueCols, title: `Trend: ${valueCols.join(', ')}` };
+  }
+  // 2. Pie: exactly 2 cols, single numeric, ≤7 rows — avoids overcrowded pies
+  if (keys.length === 2 && numericKeys.length === 1 && rows.length <= 7) {
+    return { type: 'pie', labelCol, valueCol: singleVal, title: `${singleVal} by ${labelCol}` };
+  }
+  // 3. Bar: default for grouping / category / ranking data
+  return { type: 'bar', labelCol, valueCols, title: `${valueCols.join(', ')} by ${labelCol}` };
+}
+
+/* ═══════════════════════════════════════════════
+   SVG BAR CHART
+═══════════════════════════════════════════════ */
+function BarChart({ rows, labelCol, valueCols, title }) {
+  const [tip, setTip] = useState(null);
+  const W = 640, H = 300;
+  const PAD = { top: 24, right: 20, bottom: 62, left: 64 };
+  const iW = W - PAD.left - PAD.right;
+  const iH = H - PAD.top - PAD.bottom;
+
+  const data = rows.map(r => ({
+    label: String(r[labelCol] ?? ''),
+    vals: valueCols.map(k => parseFloat(r[k]) || 0),
+  }));
+
+  const maxVal = Math.max(...data.flatMap(d => d.vals), 1);
+  const yMax = maxVal * 1.12;
+  const yTicks = 5;
+
+  const groupW = iW / data.length;
+  const barGap = 2;
+  const barsPerGroup = valueCols.length;
+  const barW = Math.max(4, (groupW / barsPerGroup) - barGap);
+
+  return (
+    <div className="fade-in">
+      {title && <p className="text-xs font-semibold text-slate-500 mb-3 uppercase tracking-wide">{title}</p>}
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{maxHeight:300, display:'block'}}>
+        {/* Y grid + labels */}
+        {Array.from({length: yTicks + 1}, (_, i) => {
+          const frac = i / yTicks;
+          const y = PAD.top + iH - frac * iH;
+          const val = frac * yMax;
+          return (
+            <g key={i}>
+              <line x1={PAD.left} x2={W - PAD.right} y1={y} y2={y} stroke={i === 0 ? '#e2e8f0' : '#f1f5f9'} strokeWidth={i === 0 ? 1.5 : 1}/>
+              <text x={PAD.left - 8} y={y + 4} textAnchor="end" fontSize="10" fill="#94a3b8">{formatNum(val)}</text>
+            </g>
+          );
+        })}
+
+        {/* Bars */}
+        {data.map((d, gi) => {
+          const gx = PAD.left + gi * groupW + groupW * 0.1;
+          return d.vals.map((val, vi) => {
+            const x = gx + vi * (barW + barGap);
+            const bh = Math.max(1, (val / yMax) * iH);
+            const y = PAD.top + iH - bh;
+            const color = CHART_COLORS[vi % CHART_COLORS.length];
+            return (
+              <rect key={`${gi}-${vi}`}
+                x={x} y={y} width={barW} height={bh}
+                fill={color} rx={3}
+                className="chart-bar"
+                style={{opacity: tip && tip.gi === gi && tip.vi === vi ? 1 : 0.82}}
+                onMouseEnter={() => setTip({ gi, vi, x: x + barW/2, y, label: d.label, key: valueCols[vi], val })}
+                onMouseLeave={() => setTip(null)}
+              />
+            );
+          });
+        })}
+
+        {/* X labels */}
+        {data.map((d, gi) => {
+          const x = PAD.left + gi * groupW + groupW / 2;
+          return (
+            <text key={gi} x={x} y={H - PAD.bottom + 18} textAnchor="middle" fontSize="10" fill="#64748b">
+              {trunc(d.label, rows.length > 10 ? 8 : 12)}
+            </text>
+          );
+        })}
+
+        {/* Tooltip */}
+        {tip && (() => {
+          const tx = Math.min(Math.max(tip.x, 60), W - 60);
+          const ty = Math.max(tip.y - 36, PAD.top + 4);
+          const label = `${trunc(tip.label, 14)}: ${formatNum(tip.val)}`;
+          const boxW = label.length * 6.5 + 16;
+          return (
+            <g className="chart-tooltip">
+              <rect x={tx - boxW/2} y={ty} width={boxW} height={24} rx={5} fill="#1e293b"/>
+              <text x={tx} y={ty + 15} textAnchor="middle" fontSize="11" fill="white">{label}</text>
+            </g>
+          );
+        })()}
+      </svg>
+
+      {/* Legend for multi-series */}
+      {valueCols.length > 1 && (
+        <div className="flex flex-wrap gap-3 mt-3 justify-center">
+          {valueCols.map((k, i) => (
+            <div key={k} className="flex items-center gap-1.5">
+              <div style={{width:10,height:10,backgroundColor:CHART_COLORS[i],borderRadius:3}}/>
+              <span className="text-xs text-slate-500">{k}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   SVG LINE CHART
+═══════════════════════════════════════════════ */
+function LineChart({ rows, labelCol, valueCols, title }) {
+  const [tip, setTip] = useState(null);
+  const W = 640, H = 300;
+  const PAD = { top: 24, right: 20, bottom: 62, left: 64 };
+  const iW = W - PAD.left - PAD.right;
+  const iH = H - PAD.top - PAD.bottom;
+
+  const data = rows.map(r => ({
+    label: String(r[labelCol] ?? ''),
+    vals: valueCols.map(k => parseFloat(r[k]) || 0),
+  }));
+
+  const allVals = data.flatMap(d => d.vals);
+  const minVal = Math.min(...allVals);
+  const maxVal = Math.max(...allVals, minVal + 1);
+  const yRange = maxVal - minVal;
+  const yMax = maxVal + yRange * 0.1;
+  const yMin = Math.max(0, minVal - yRange * 0.05);
+  const yTicks = 5;
+
+  function px(gi) { return PAD.left + (gi / (data.length - 1)) * iW; }
+  function py(val) { return PAD.top + iH - ((val - yMin) / (yMax - yMin)) * iH; }
+
+  return (
+    <div className="fade-in">
+      {title && <p className="text-xs font-semibold text-slate-500 mb-3 uppercase tracking-wide">{title}</p>}
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{maxHeight:300,display:'block'}}>
+        {/* Grid */}
+        {Array.from({length: yTicks + 1}, (_, i) => {
+          const frac = i / yTicks;
+          const y = PAD.top + iH - frac * iH;
+          const val = yMin + frac * (yMax - yMin);
+          return (
+            <g key={i}>
+              <line x1={PAD.left} x2={W - PAD.right} y1={y} y2={y} stroke={i === 0 ? '#e2e8f0' : '#f1f5f9'} strokeWidth={i === 0 ? 1.5 : 1}/>
+              <text x={PAD.left - 8} y={y + 4} textAnchor="end" fontSize="10" fill="#94a3b8">{formatNum(val)}</text>
+            </g>
+          );
+        })}
+
+        {/* Area fill + line per series */}
+        {valueCols.map((k, vi) => {
+          const color = CHART_COLORS[vi % CHART_COLORS.length];
+          const pts = data.map((d, gi) => `${px(gi)},${py(d.vals[vi])}`).join(' ');
+          const areaBottom = PAD.top + iH;
+          const area = `${PAD.left},${areaBottom} ${pts} ${W - PAD.right},${areaBottom}`;
+          return (
+            <g key={k}>
+              <polygon points={area} fill={color} fillOpacity="0.08"/>
+              <polyline points={pts} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round"/>
+              {data.map((d, gi) => (
+                <circle key={gi} cx={px(gi)} cy={py(d.vals[vi])} r={4} fill={color} stroke="white" strokeWidth="1.5"
+                  style={{cursor:'pointer'}}
+                  onMouseEnter={() => setTip({ x: px(gi), y: py(d.vals[vi]), label: d.label, key: k, val: d.vals[vi] })}
+                  onMouseLeave={() => setTip(null)}
+                />
+              ))}
+            </g>
+          );
+        })}
+
+        {/* X labels */}
+        {data.map((d, gi) => (
+          <text key={gi} x={px(gi)} y={H - PAD.bottom + 18} textAnchor="middle" fontSize="10" fill="#64748b">
+            {trunc(d.label, rows.length > 8 ? 7 : 12)}
+          </text>
+        ))}
+
+        {/* Tooltip */}
+        {tip && (() => {
+          const tx = Math.min(Math.max(tip.x, 60), W - 60);
+          const ty = Math.max(tip.y - 36, PAD.top + 4);
+          const label = `${trunc(tip.label, 14)}: ${formatNum(tip.val)}`;
+          const boxW = label.length * 6.5 + 16;
+          return (
+            <g className="chart-tooltip">
+              <rect x={tx - boxW/2} y={ty} width={boxW} height={24} rx={5} fill="#1e293b"/>
+              <text x={tx} y={ty + 15} textAnchor="middle" fontSize="11" fill="white">{label}</text>
+            </g>
+          );
+        })()}
+      </svg>
+
+      {valueCols.length > 1 && (
+        <div className="flex flex-wrap gap-3 mt-3 justify-center">
+          {valueCols.map((k, i) => (
+            <div key={k} className="flex items-center gap-1.5">
+              <div style={{width:10,height:10,backgroundColor:CHART_COLORS[i],borderRadius:3}}/>
+              <span className="text-xs text-slate-500">{k}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   SVG PIE CHART
+═══════════════════════════════════════════════ */
+function PieChart({ rows, labelCol, valueCol, title }) {
+  const [tip, setTip] = useState(null);
+  const data = rows.map((r, i) => ({
+    label: String(r[labelCol] ?? ''),
+    val: Math.abs(parseFloat(r[valueCol]) || 0),
+    color: CHART_COLORS[i % CHART_COLORS.length],
+  })).filter(d => d.val > 0);
+
+  const total = data.reduce((s, d) => s + d.val, 0);
+  if (total === 0 || data.length === 0) return null;
+
+  const W = 420, H = 260, cx = 130, cy = 130, R = 100, rInner = 55;
+
+  let startAngle = -Math.PI / 2;
+  const slices = data.map(d => {
+    const sweep = (d.val / total) * 2 * Math.PI;
+    const endAngle = startAngle + sweep;
+    const mid = startAngle + sweep / 2;
+    const sa = startAngle;
+    startAngle = endAngle;
+    return { ...d, sa, ea: endAngle, mid, pct: ((d.val / total) * 100).toFixed(1) };
+  });
+
+  function arc(sa, ea, r) {
+    const x1 = cx + r * Math.cos(sa), y1 = cy + r * Math.sin(sa);
+    const x2 = cx + r * Math.cos(ea), y2 = cy + r * Math.sin(ea);
+    const large = ea - sa > Math.PI ? 1 : 0;
+    return `M ${x1} ${y1} A ${r} ${r} 0 ${large} 1 ${x2} ${y2}`;
+  }
+
+  function donut(sa, ea) {
+    const x1o = cx + R * Math.cos(sa), y1o = cy + R * Math.sin(sa);
+    const x2o = cx + R * Math.cos(ea), y2o = cy + R * Math.sin(ea);
+    const x1i = cx + rInner * Math.cos(ea), y1i = cy + rInner * Math.sin(ea);
+    const x2i = cx + rInner * Math.cos(sa), y2i = cy + rInner * Math.sin(sa);
+    const large = ea - sa > Math.PI ? 1 : 0;
+    return `M ${x1o} ${y1o} A ${R} ${R} 0 ${large} 1 ${x2o} ${y2o} L ${x1i} ${y1i} A ${rInner} ${rInner} 0 ${large} 0 ${x2i} ${y2i} Z`;
+  }
+
+  return (
+    <div className="fade-in">
+      {title && <p className="text-xs font-semibold text-slate-500 mb-3 uppercase tracking-wide">{title}</p>}
+      <div className="flex items-center gap-4 flex-wrap">
+        <svg viewBox={`0 0 ${W} ${H}`} style={{width:Math.min(280,W),flexShrink:0,display:'block'}}>
+          {slices.map((s, i) => {
+            const isHov = tip && tip.i === i;
+            const tx = cx + (R + 14) * Math.cos(s.mid);
+            const ty = cy + (R + 14) * Math.sin(s.mid);
+            return (
+              <g key={i}>
+                <path d={donut(s.sa, s.ea)} fill={s.color} opacity={isHov ? 1 : 0.85}
+                  style={{cursor:'pointer', transform: isHov ? `translate(${Math.cos(s.mid)*4}px,${Math.sin(s.mid)*4}px)` : 'none', transition:'transform 0.12s'}}
+                  onMouseEnter={() => setTip({ i, label: s.label, val: s.val, pct: s.pct })}
+                  onMouseLeave={() => setTip(null)}
+                />
+                {(s.ea - s.sa) > 0.28 && (
+                  <text x={tx} y={ty + 4} textAnchor="middle" fontSize="10" fill="#334155" fontWeight="600">
+                    {s.pct}%
+                  </text>
+                )}
+              </g>
+            );
+          })}
+          {/* Center total */}
+          <text x={cx} y={cy - 6} textAnchor="middle" fontSize="13" fill="#1e293b" fontWeight="700">{formatNum(total)}</text>
+          <text x={cx} y={cy + 12} textAnchor="middle" fontSize="9" fill="#94a3b8">TOTAL</text>
+
+          {/* Tooltip */}
+          {tip && (
+            <g className="chart-tooltip">
+              <rect x={cx - 52} y={cy + rInner + 14} width={104} height={22} rx={5} fill="#1e293b"/>
+              <text x={cx} y={cy + rInner + 28} textAnchor="middle" fontSize="10" fill="white">
+                {trunc(tip.label, 12)}: {formatNum(tip.val)}
+              </text>
+            </g>
+          )}
+        </svg>
+
+        {/* Legend */}
+        <div className="flex flex-col gap-1.5">
+          {slices.map((s, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <div style={{width:10,height:10,backgroundColor:s.color,borderRadius:2,flexShrink:0}}/>
+              <span className="text-xs text-slate-600" title={s.label}>{trunc(s.label, 16)}</span>
+              <span className="text-xs text-slate-400 ml-auto pl-3">{s.pct}%</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   SMART CHART ROUTER
+═══════════════════════════════════════════════ */
+function SmartChart({ rows, label }) {
+  const cfg = useMemo(() => detectChart(rows), [rows]);
+  if (!cfg) return null;
+
+  return (
+    <div className="card p-5 mt-4 fade-in">
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-2">
+          <span className="text-base">{cfg.type === 'pie' ? '🥧' : cfg.type === 'line' ? '📈' : '📊'}</span>
+          <p className="text-sm font-semibold text-slate-700">{label || 'Chart'}</p>
+        </div>
+        <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600 font-medium capitalize">{cfg.type} chart</span>
+      </div>
+      {cfg.type === 'bar'  && <BarChart  rows={rows} labelCol={cfg.labelCol} valueCols={cfg.valueCols} title={cfg.title} />}
+      {cfg.type === 'line' && <LineChart rows={rows} labelCol={cfg.labelCol} valueCols={cfg.valueCols} title={cfg.title} />}
+      {cfg.type === 'pie'  && <PieChart  rows={rows} labelCol={cfg.labelCol} valueCol={cfg.valueCol}  title={cfg.title} />}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   BASE COMPONENTS
+═══════════════════════════════════════════════ */
+function Spinner({ size = 16, color = '#6366f1' }) {
   return <span className="spin inline-block border-2 border-slate-200 rounded-full"
-    style={{ width: size, height: size, borderTopColor: "#1a73e8" }} />;
+    style={{ width: size, height: size, borderTopColor: color, flexShrink:0 }} />;
 }
 
 function Alert({ type = "error", msg, onClose }) {
   if (!msg) return null;
-  const colors = {
-    error:   "bg-red-50 border-red-200 text-red-700",
-    ok:      "bg-green-50 border-green-200 text-green-700",
-    info:    "bg-blue-50 border-blue-200 text-blue-700",
-    warning: "bg-amber-50 border-amber-200 text-amber-700",
-  };
+  const cfg = {
+    error:   { bg: "bg-red-50 border-red-200",    text: "text-red-700",   icon: "⛔" },
+    ok:      { bg: "bg-emerald-50 border-emerald-200", text: "text-emerald-700", icon: "✅" },
+    info:    { bg: "bg-blue-50 border-blue-200",   text: "text-blue-700",  icon: "ℹ️" },
+    warning: { bg: "bg-amber-50 border-amber-200", text: "text-amber-800", icon: "⚠️" },
+  }[type] || {};
   return (
-    <div className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${colors[type]} fade-in`}>
-      <span className="flex-1">{msg}</span>
-      {onClose && <button onClick={onClose} className="opacity-60 hover:opacity-100 ml-1">✕</button>}
+    <div className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 text-sm ${cfg.bg} ${cfg.text} fade-in`}>
+      <span className="mt-0.5 flex-shrink-0">{cfg.icon}</span>
+      <span className="flex-1 leading-snug">{msg}</span>
+      {onClose && <button onClick={onClose} className="opacity-50 hover:opacity-100 ml-1 flex-shrink-0">✕</button>}
     </div>
   );
 }
 
 function DataTable({ rows, maxHeight = "400px" }) {
-  if (!rows || !rows.length) return <p className="text-slate-400 text-sm py-4 text-center">No rows returned.</p>;
+  if (!rows || !rows.length) return <p className="text-slate-400 text-sm py-6 text-center">No rows returned.</p>;
   const headers = Object.keys(rows[0]);
   return (
-    <div className="overflow-auto rounded-lg border border-slate-200" style={{ maxHeight }}>
+    <div className="overflow-auto rounded-xl border border-slate-200" style={{ maxHeight }}>
       <table className="data-table">
         <thead>
           <tr>{headers.map(h => <th key={h}>{h}</th>)}</tr>
@@ -127,7 +553,21 @@ function DataTable({ rows, maxHeight = "400px" }) {
         <tbody>
           {rows.map((r, i) => (
             <tr key={i}>
-              {headers.map(h => <td key={h} title={String(r[h] ?? "")}>{r[h] === null || r[h] === undefined ? <span className="text-slate-300">—</span> : String(r[h])}</td>)}
+              {headers.map(h => (
+                <td key={h} title={String(r[h] ?? "")}>
+                  {r[h] === null || r[h] === undefined
+                    ? <span className="text-slate-300">—</span>
+                    : (() => {
+                        const v = r[h];
+                        const n = parseFloat(v);
+                        if (!isNaN(n) && String(v).trim() !== '') {
+                          return <span className="font-mono text-slate-700">{typeof v === 'number' ? v.toLocaleString() : v}</span>;
+                        }
+                        return String(v);
+                      })()
+                  }
+                </td>
+              ))}
             </tr>
           ))}
         </tbody>
@@ -136,18 +576,44 @@ function DataTable({ rows, maxHeight = "400px" }) {
   );
 }
 
+function StatsBar({ rows }) {
+  if (!rows || rows.length === 0) return null;
+  const keys = Object.keys(rows[0]);
+  const numericKeys = keys.filter(k => isNumericCol(rows, k) && !looksLikeId(rows, k)).slice(0, 4);
+  if (numericKeys.length === 0) return null;
+
+  const stats = numericKeys.map(k => {
+    const vals = rows.map(r => parseFloat(r[k])).filter(v => !isNaN(v));
+    const sum = vals.reduce((a, b) => a + b, 0);
+    return { key: k, sum, count: vals.length, avg: sum / vals.length };
+  });
+
+  return (
+    <div className="grid gap-3 mb-4" style={{gridTemplateColumns:`repeat(${Math.min(stats.length,4)},1fr)`}}>
+      {stats.map((s, i) => (
+        <div key={s.key} className="stat-card">
+          <p className="text-xs text-slate-400 font-medium truncate mb-1">{s.key}</p>
+          <p className="text-xl font-bold text-slate-800">{formatNum(s.sum)}</p>
+          <p className="text-xs text-slate-400 mt-0.5">avg {formatNum(s.avg)} · {s.count} rows</p>
+          <div className="h-1 mt-2 rounded-full" style={{background: `linear-gradient(90deg,${CHART_COLORS[i]},${CHART_COLORS[i]}44)`}}/>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function CopyBtn({ text }) {
   const [copied, setCopied] = useState(false);
-  const copy = () => { navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); };
-  return <button onClick={copy} className="text-xs px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-500">{copied ? "✓ Copied" : "Copy"}</button>;
+  const copy = () => { navigator.clipboard?.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1600); };
+  return <button onClick={copy} className="btn-ghost text-xs px-3 py-1.5">{copied ? "✓ Copied" : "Copy"}</button>;
 }
 
 function ExportCSV({ rows, filename = "export.csv" }) {
-  const exportCSV = () => {
+  const exp = () => {
     if (!rows?.length) return;
-    const headers = Object.keys(rows[0]);
-    const lines = [headers.join(","), ...rows.map(r => headers.map(h => {
-      const v = String(r[h] ?? "").replace(/"/g, '""');
+    const h = Object.keys(rows[0]);
+    const lines = [h.join(","), ...rows.map(r => h.map(k => {
+      const v = String(r[k] ?? "").replace(/"/g, '""');
       return v.includes(",") || v.includes("\n") || v.includes('"') ? `"${v}"` : v;
     }).join(","))];
     const blob = new Blob([lines.join("\n")], { type: "text/csv" });
@@ -155,12 +621,12 @@ function ExportCSV({ rows, filename = "export.csv" }) {
     const a = document.createElement("a"); a.href = url; a.download = filename; a.click();
     URL.revokeObjectURL(url);
   };
-  return <button onClick={exportCSV} className="text-xs px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-500">⬇ CSV</button>;
+  return <button onClick={exp} className="btn-ghost text-xs px-3 py-1.5">⬇ CSV</button>;
 }
 
-/* ═══════════════════════════════════════════════════════════
+/* ═══════════════════════════════════════════════
    LOGIN PAGE
-═══════════════════════════════════════════════════════════ */
+═══════════════════════════════════════════════ */
 function LoginPage({ onLogin }) {
   const [email, setEmail]     = useState("");
   const [password, setPassword] = useState("");
@@ -180,72 +646,102 @@ function LoginPage({ onLogin }) {
       saveAuth(session);
       onLogin(session);
     } catch (err) {
-      const hint =
-        (err.message || "").indexOf("X-User-Email") !== -1
-          ? " Your Render app is running an old API build. Redeploy the latest GitHub code (rbac skips /api/auth/login). "
-          : "";
+      const code = err.data?.error;
+      let hint = "";
+      if ((err.message || "").includes("X-User-Email")) hint = " Redeploy the latest server code on Render.";
+      else if (code === "unknown_user") hint = " This email isn't in the user list. Ask an admin to add you.";
+      else if (code === "wrong_password") hint = " Use the password your admin set, or Admin@1234 if no password was set yet.";
       setError((err.message || "Login failed.") + hint);
-    } finally {
-      setLoading(false);
-    }
+    } finally { setLoading(false); }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-100 to-blue-50 p-4">
-      <div className="w-full max-w-sm bg-white rounded-2xl shadow-xl p-8 fade-in">
-        <div className="flex items-center gap-3 mb-8">
-          <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white font-bold text-lg">E</div>
-          <div>
-            <h1 className="font-bold text-lg text-slate-800 leading-tight">ERP Connector</h1>
-            <p className="text-xs text-slate-400">Business Intelligence Dashboard</p>
-          </div>
-        </div>
+    <div className="min-h-screen flex items-center justify-center p-4" style={{background:'linear-gradient(135deg,#0f172a 0%,#1e1b4b 50%,#0f172a 100%)'}}>
+      {/* Decorative blobs */}
+      <div style={{position:'fixed',top:'10%',left:'10%',width:400,height:400,background:'radial-gradient(circle,rgba(99,102,241,0.15),transparent 70%)',borderRadius:'50%',pointerEvents:'none'}}/>
+      <div style={{position:'fixed',bottom:'10%',right:'10%',width:350,height:350,background:'radial-gradient(circle,rgba(139,92,246,0.12),transparent 70%)',borderRadius:'50%',pointerEvents:'none'}}/>
 
-        <form onSubmit={handleLogin} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Email address</label>
-            <input type="email" value={email} onChange={e => setEmail(e.target.value)} required
-              className="w-full border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              placeholder="you@company.com" autoComplete="email" autoFocus />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Server API key (optional)</label>
-            <input type="password" value={apiKey} onChange={e => setApiKey(e.target.value)}
-              className="w-full border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              placeholder="Only if Render has API_KEY set — same as Sheets menu" autoComplete="off" />
-            <p className="text-[10px] text-slate-400 mt-1">Stored in this browser only (localStorage).</p>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Password</label>
-            <div className="relative">
-              <input type={showPwd ? "text" : "password"} value={password} onChange={e => setPassword(e.target.value)} required
-                className="w-full border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent pr-10"
-                placeholder="••••••••" autoComplete="current-password" />
-              <button type="button" onClick={() => setShowPwd(!showPwd)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs">{showPwd ? "Hide" : "Show"}</button>
+      <div className="w-full max-w-sm fade-in" style={{position:'relative',zIndex:1}}>
+        {/* Card */}
+        <div className="rounded-2xl p-8" style={{background:'rgba(255,255,255,0.05)',backdropFilter:'blur(20px)',border:'1px solid rgba(255,255,255,0.12)',boxShadow:'0 32px 64px rgba(0,0,0,0.4)'}}>
+          {/* Logo */}
+          <div className="flex items-center gap-3 mb-8">
+            <div className="w-11 h-11 rounded-xl flex items-center justify-center text-white font-bold text-lg flex-shrink-0"
+              style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)',boxShadow:'0 4px 16px rgba(99,102,241,0.4)'}}>E</div>
+            <div>
+              <h1 className="font-bold text-white text-base leading-tight">ERP Connector</h1>
+              <p className="text-xs text-slate-400">Business Intelligence Dashboard</p>
             </div>
           </div>
 
-          {error && <Alert type="error" msg={error} onClose={() => setError("")} />}
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">Email address</label>
+              <input type="email" value={email} onChange={e => setEmail(e.target.value)} required autoFocus autoComplete="email"
+                className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none transition-all text-white placeholder-slate-500"
+                style={{background:'rgba(255,255,255,0.07)',border:'1px solid rgba(255,255,255,0.12)'}}
+                placeholder="you@company.com"
+                onFocus={e => e.target.style.borderColor='rgba(99,102,241,0.7)'}
+                onBlur={e => e.target.style.borderColor='rgba(255,255,255,0.12)'}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">Server API key <span className="font-normal text-slate-500">(optional)</span></label>
+              <input type="password" value={apiKey} onChange={e => setApiKey(e.target.value)} autoComplete="off"
+                className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none transition-all text-white placeholder-slate-500"
+                style={{background:'rgba(255,255,255,0.07)',border:'1px solid rgba(255,255,255,0.12)'}}
+                placeholder="Only if Render has API_KEY set"
+                onFocus={e => e.target.style.borderColor='rgba(99,102,241,0.7)'}
+                onBlur={e => e.target.style.borderColor='rgba(255,255,255,0.12)'}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">Password</label>
+              <div className="relative">
+                <input type={showPwd ? "text" : "password"} value={password} onChange={e => setPassword(e.target.value)} required autoComplete="current-password"
+                  className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none transition-all text-white placeholder-slate-500 pr-14"
+                  style={{background:'rgba(255,255,255,0.07)',border:'1px solid rgba(255,255,255,0.12)'}}
+                  placeholder="••••••••"
+                  onFocus={e => e.target.style.borderColor='rgba(99,102,241,0.7)'}
+                  onBlur={e => e.target.style.borderColor='rgba(255,255,255,0.12)'}
+                />
+                <button type="button" onClick={() => setShowPwd(!showPwd)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-200 transition-colors">
+                  {showPwd ? "Hide" : "Show"}
+                </button>
+              </div>
+            </div>
 
-          <button type="submit" disabled={loading}
-            className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold py-2.5 rounded-lg text-sm flex items-center justify-center gap-2 transition-colors">
-            {loading ? <><Spinner /><span>Signing in…</span></> : "Sign in"}
-          </button>
-        </form>
+            {error && (
+              <div className="rounded-xl px-3 py-2.5 text-xs text-red-300 flex items-start gap-2"
+                style={{background:'rgba(239,68,68,0.12)',border:'1px solid rgba(239,68,68,0.3)'}}>
+                <span className="flex-shrink-0">⛔</span><span>{error}</span>
+                <button onClick={() => setError("")} className="ml-auto opacity-60 hover:opacity-100">✕</button>
+              </div>
+            )}
 
-        <p className="text-center text-xs text-slate-400 mt-6">
-          Default password: <code className="bg-slate-100 px-1 rounded">Admin@1234</code>
-          <br/>Set <code className="bg-slate-100 px-1 rounded">ADMIN_DEFAULT_PASSWORD</code> env var to change.
-        </p>
+            <button type="submit" disabled={loading}
+              className="w-full text-white font-semibold py-2.5 rounded-xl text-sm flex items-center justify-center gap-2 transition-all mt-2"
+              style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)',boxShadow:loading?'none':'0 4px 16px rgba(99,102,241,0.4)'}}
+              onMouseEnter={e => { if(!loading) e.target.style.transform='translateY(-1px)'; }}
+              onMouseLeave={e => { e.target.style.transform=''; }}>
+              {loading ? <><Spinner size={14} color="white"/><span>Signing in…</span></> : "Sign in →"}
+            </button>
+          </form>
+
+          <p className="text-center text-xs text-slate-500 mt-6 leading-relaxed">
+            No password set yet? Default: <code className="text-slate-300 bg-white/10 px-1.5 py-0.5 rounded">Admin@1234</code><br/>
+            Set <code className="text-slate-300">ADMIN_DEFAULT_PASSWORD</code> on Render to change it.
+          </p>
+        </div>
       </div>
     </div>
   );
 }
 
-/* ═══════════════════════════════════════════════════════════
+/* ═══════════════════════════════════════════════
    CHANGE PASSWORD MODAL
-═══════════════════════════════════════════════════════════ */
+═══════════════════════════════════════════════ */
 function ChangePasswordModal({ auth, onClose }) {
   const [cur, setCur]   = useState("");
   const [nw, setNw]     = useState("");
@@ -259,35 +755,31 @@ function ChangePasswordModal({ auth, onClose }) {
     if (nw.length < 8) { setMsg({ type: "error", text: "Password must be at least 8 characters." }); return; }
     setLoading(true); setMsg(null);
     try {
-      await apiFetch("/api/auth/change-password", { method: "POST", token: auth.token,
-        body: { currentPassword: cur, newPassword: nw } });
+      await apiFetch("/api/auth/change-password", { method: "POST", token: auth.token, body: { currentPassword: cur, newPassword: nw } });
       setMsg({ type: "ok", text: "Password changed! Please log in again." });
       setTimeout(onClose, 2000);
-    } catch (err) {
-      setMsg({ type: "error", text: err.message });
-    } finally { setLoading(false); }
+    } catch (err) { setMsg({ type: "error", text: err.message }); }
+    finally { setLoading(false); }
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 fade-in">
-        <h2 className="font-bold text-base mb-4">Change Password</h2>
+    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
+      <div className="card w-full max-w-sm p-6 fade-in">
+        <h2 className="font-bold text-base mb-1 text-slate-800">Change Password</h2>
+        <p className="text-xs text-slate-400 mb-5">Update your account password.</p>
         <form onSubmit={submit} className="space-y-3">
-          {[["Current password", cur, setCur], ["New password", nw, setNw], ["Confirm new password", nw2, setNw2]].map(([label, val, setVal]) => (
+          {[["Current password", cur, setCur], ["New password", nw, setNw], ["Confirm new password", nw2, setNw2]].map(([label, val, set]) => (
             <div key={label}>
               <label className="block text-xs font-semibold text-slate-500 mb-1">{label}</label>
-              <input type="password" value={val} onChange={e => setVal(e.target.value)} required
-                className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <input type="password" value={val} onChange={e => set(e.target.value)} required className="input-base" />
             </div>
           ))}
           {msg && <Alert type={msg.type} msg={msg.text} />}
           <div className="flex gap-2 pt-1">
-            <button type="submit" disabled={loading}
-              className="flex-1 bg-blue-600 text-white rounded-lg py-2 text-sm font-semibold disabled:opacity-50">
-              {loading ? "Saving…" : "Change password"}
+            <button type="submit" disabled={loading} className="btn-primary flex-1 justify-center">
+              {loading ? <><Spinner size={14} color="white"/>Saving…</> : "Change password"}
             </button>
-            <button type="button" onClick={onClose}
-              className="flex-1 border border-slate-200 rounded-lg py-2 text-sm">Cancel</button>
+            <button type="button" onClick={onClose} className="btn-ghost flex-1">Cancel</button>
           </div>
         </form>
       </div>
@@ -295,9 +787,9 @@ function ChangePasswordModal({ auth, onClose }) {
   );
 }
 
-/* ═══════════════════════════════════════════════════════════
+/* ═══════════════════════════════════════════════
    EXPLORER PANEL
-═══════════════════════════════════════════════════════════ */
+═══════════════════════════════════════════════ */
 function ExplorerPanel({ auth, onAskAI }) {
   const [objects, setObjects]   = useState(null);
   const [expanded, setExpanded] = useState({});
@@ -311,9 +803,7 @@ function ExplorerPanel({ auth, onAskAI }) {
   useEffect(() => {
     setLoading(true);
     apiFetch("/api/schema/objects", { token: auth.token })
-      .then(d => setObjects(d))
-      .catch(e => setErr(e.message))
-      .finally(() => setLoading(false));
+      .then(d => setObjects(d)).catch(e => setErr(e.message)).finally(() => setLoading(false));
   }, []);
 
   async function toggleObj(schema, name) {
@@ -323,9 +813,7 @@ function ExplorerPanel({ auth, onAskAI }) {
       try {
         const data = await apiFetch(`/api/schema/columns/${encodeURIComponent(schema)}/${encodeURIComponent(name)}`, { token: auth.token });
         setCols(prev => ({ ...prev, [key]: data }));
-      } catch (e) {
-        setCols(prev => ({ ...prev, [key]: [] }));
-      }
+      } catch { setCols(prev => ({ ...prev, [key]: [] })); }
     }
   }
 
@@ -335,14 +823,12 @@ function ExplorerPanel({ auth, onAskAI }) {
     try {
       const data = await apiFetch(`/api/schema/preview/${encodeURIComponent(schema)}/${encodeURIComponent(name)}?limit=15`, { token: auth.token });
       setPreview({ key, data, loading: false });
-    } catch (e) {
-      setPreview({ key, data: [], loading: false });
-    }
+    } catch { setPreview({ key, data: [], loading: false }); }
   }
 
-  function dtClass(dt) {
-    const d = (dt||"").toLowerCase();
-    if (/int|decimal|numeric|float|real|money/.test(d)) return "bg-green-100 text-green-700";
+  function dtBadge(dt) {
+    const d = (dt || "").toLowerCase();
+    if (/int|decimal|numeric|float|real|money/.test(d)) return "bg-emerald-100 text-emerald-700";
     if (/date|time/.test(d)) return "bg-blue-100 text-blue-700";
     if (/char|varchar|text/.test(d)) return "bg-slate-100 text-slate-600";
     return "bg-purple-100 text-purple-700";
@@ -353,52 +839,56 @@ function ExplorerPanel({ auth, onAskAI }) {
   const tables = (objects?.tables || []).filter(o => !q || o.name.toLowerCase().includes(q));
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div>
-        <h2 className="text-lg font-bold text-slate-800">Database Explorer</h2>
-        <p className="text-sm text-slate-500">Browse all tables and views in your ERP database.</p>
+        <h2 className="text-xl font-bold text-slate-800">Database Explorer</h2>
+        <p className="text-sm text-slate-500 mt-0.5">Browse tables and views in your ERP database.</p>
       </div>
 
       <div className="flex gap-2">
-        <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="Search tables & views…"
-          className="flex-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="Search tables & views…" className="input-base flex-1" />
         {["all","views","tables"].map(t => (
           <button key={t} onClick={() => setType(t)}
-            className={`px-3 py-2 rounded-lg text-xs font-semibold transition-colors ${typeFilter === t ? "bg-blue-600 text-white" : "bg-white border border-slate-200 text-slate-500 hover:bg-slate-50"}`}>
-            {t.charAt(0).toUpperCase() + t.slice(1)}
+            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all ${typeFilter === t ? "btn-primary" : "btn-ghost"}`}>
+            {t[0].toUpperCase() + t.slice(1)}
           </button>
         ))}
       </div>
 
-      {loading && <div className="flex items-center gap-2 text-slate-400 text-sm"><Spinner />Loading schema…</div>}
+      {loading && <div className="flex items-center gap-2.5 text-slate-400 text-sm"><Spinner/>Loading schema…</div>}
       {err && <Alert type="error" msg={err} />}
 
       {objects && (
-        <div className="space-y-4">
+        <div className="space-y-5">
           {typeFilter !== "tables" && views.length > 0 && (
             <div>
               <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">📋 Views ({views.length})</p>
-              {views.map(v => <ObjectCard key={`${v.schema}.${v.name}`} obj={v} type="VIEW" auth={auth} cols={cols} expanded={expanded} onToggle={toggleObj} onPreview={loadPreview} onAskAI={onAskAI} dtClass={dtClass} />)}
+              {views.map(v => <ObjectCard key={`${v.schema}.${v.name}`} obj={v} type="VIEW" auth={auth} cols={cols} expanded={expanded} onToggle={toggleObj} onPreview={loadPreview} onAskAI={onAskAI} dtBadge={dtBadge} />)}
             </div>
           )}
           {typeFilter !== "views" && tables.length > 0 && (
             <div>
               <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">🗂 Tables ({tables.length})</p>
-              {tables.map(t => <ObjectCard key={`${t.schema}.${t.name}`} obj={t} type="TABLE" auth={auth} cols={cols} expanded={expanded} onToggle={toggleObj} onPreview={loadPreview} onAskAI={onAskAI} dtClass={dtClass} />)}
+              {tables.map(t => <ObjectCard key={`${t.schema}.${t.name}`} obj={t} type="TABLE" auth={auth} cols={cols} expanded={expanded} onToggle={toggleObj} onPreview={loadPreview} onAskAI={onAskAI} dtBadge={dtBadge} />)}
             </div>
           )}
         </div>
       )}
 
       {preview.key && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setPreview({ key: null, data: null, loading: false })}>
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-4xl p-5 fade-in max-h-[80vh] overflow-auto" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4 backdrop-blur-sm" onClick={() => setPreview({ key:null, data:null, loading:false })}>
+          <div className="card w-full max-w-5xl p-6 fade-in max-h-[80vh] overflow-auto" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
-              <h3 className="font-bold text-base">Preview: {preview.key}</h3>
-              <button onClick={() => setPreview({ key: null, data: null, loading: false })} className="text-slate-400 hover:text-slate-700 text-xl">✕</button>
+              <h3 className="font-bold text-base text-slate-800">Preview: {preview.key}</h3>
+              <button onClick={() => setPreview({ key:null, data:null, loading:false })} className="text-slate-400 hover:text-slate-700 text-xl">✕</button>
             </div>
-            {preview.loading ? <div className="flex items-center gap-2 text-slate-400 py-4"><Spinner />Loading…</div>
-              : <DataTable rows={preview.data} maxHeight="500px" />}
+            {preview.loading
+              ? <div className="flex items-center gap-2.5 text-slate-400 py-6"><Spinner/>Loading…</div>
+              : <>
+                  <DataTable rows={preview.data} maxHeight="420px" />
+                  {preview.data && preview.data.length > 1 && <SmartChart rows={preview.data} label={`Preview: ${preview.key}`} />}
+                </>
+            }
           </div>
         </div>
       )}
@@ -406,66 +896,68 @@ function ExplorerPanel({ auth, onAskAI }) {
   );
 }
 
-function ObjectCard({ obj, type, auth, cols, expanded, onToggle, onPreview, onAskAI, dtClass }) {
+function ObjectCard({ obj, type, auth, cols, expanded, onToggle, onPreview, onAskAI, dtBadge }) {
   const key = `${obj.schema}.${obj.name}`;
   const isOpen = !!expanded[key];
   const colList = cols[key];
   return (
-    <div className="bg-white border border-slate-200 rounded-xl mb-2 overflow-hidden">
-      <div className="flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-slate-50" onClick={() => onToggle(obj.schema, obj.name)}>
+    <div className="card mb-2 overflow-hidden">
+      <div className="flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-slate-50/70 transition-colors" onClick={() => onToggle(obj.schema, obj.name)}>
         <span className="text-base">{type === "VIEW" ? "📋" : "🗂"}</span>
         <span className="flex-1 font-medium text-sm text-slate-700">{obj.name}</span>
-        <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${type === "VIEW" ? "bg-blue-100 text-blue-600" : "bg-red-100 text-red-600"}`}>{type}</span>
-        <span className={`text-slate-400 text-xs transition-transform ${isOpen ? "rotate-90" : ""}`}>▶</span>
+        <span className={`badge ${type === "VIEW" ? "bg-blue-100 text-blue-600" : "bg-rose-100 text-rose-600"}`}>{type}</span>
+        <span className={`text-slate-400 text-xs transition-transform duration-200 ${isOpen ? "rotate-90" : ""}`}>▶</span>
       </div>
       {isOpen && (
-        <div className="border-t border-slate-100 px-4 py-3 bg-slate-50">
-          {!colList ? <div className="flex items-center gap-2 text-slate-400 text-xs"><Spinner size={12}/>Loading columns…</div>
-          : colList.length === 0 ? <p className="text-slate-400 text-xs">No columns found.</p>
-          : (
-            <>
-              <table className="w-full text-xs mb-3">
-                <thead><tr className="text-slate-400"><th className="text-left pb-1">Column</th><th className="text-left pb-1">Type</th><th className="text-left pb-1">Nullable</th></tr></thead>
-                <tbody>
-                  {colList.map(c => (
-                    <tr key={c.column_name} className="border-t border-slate-100">
-                      <td className="py-1 font-mono font-medium text-slate-700">{c.column_name}</td>
-                      <td className="py-1"><span className={`px-1.5 py-0.5 rounded text-xs ${dtClass(c.data_type)}`}>{c.data_type}</span></td>
-                      <td className="py-1 text-slate-400">{c.is_nullable === "YES" ? "null" : "not null"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div className="flex gap-2 flex-wrap">
-                <button onClick={() => onPreview(obj.schema, obj.name)}
-                  className="text-xs px-3 py-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700">📥 Preview 15 rows</button>
-                <button onClick={() => onAskAI(`${obj.schema}.${obj.name}`, obj.name)}
-                  className="text-xs px-3 py-1.5 bg-white border border-slate-200 rounded-lg hover:bg-slate-100">✨ Ask AI about this</button>
-              </div>
-            </>
-          )}
+        <div className="border-t border-slate-100 px-4 py-3 bg-slate-50/50">
+          {!colList
+            ? <div className="flex items-center gap-2 text-slate-400 text-xs"><Spinner size={12}/>Loading columns…</div>
+            : colList.length === 0
+              ? <p className="text-slate-400 text-xs">No columns found.</p>
+              : (
+                <>
+                  <table className="w-full text-xs mb-3">
+                    <thead><tr className="text-slate-400"><th className="text-left pb-1.5">Column</th><th className="text-left pb-1.5">Type</th><th className="text-left pb-1.5">Nullable</th></tr></thead>
+                    <tbody>
+                      {colList.map(c => (
+                        <tr key={c.column_name} className="border-t border-slate-100">
+                          <td className="py-1.5 font-mono font-medium text-slate-700">{c.column_name}</td>
+                          <td className="py-1.5"><span className={`badge ${dtBadge(c.data_type)}`}>{c.data_type}</span></td>
+                          <td className="py-1.5 text-slate-400">{c.is_nullable === "YES" ? "null" : "not null"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <div className="flex gap-2 flex-wrap">
+                    <button onClick={() => onPreview(obj.schema, obj.name)} className="btn-primary text-xs px-3 py-1.5">📥 Preview 15 rows</button>
+                    <button onClick={() => onAskAI(`${obj.schema}.${obj.name}`, obj.name)} className="btn-ghost text-xs px-3 py-1.5">✨ Ask AI about this</button>
+                  </div>
+                </>
+              )
+          }
         </div>
       )}
     </div>
   );
 }
 
-/* ═══════════════════════════════════════════════════════════
+/* ═══════════════════════════════════════════════
    AI QUERY PANEL
-═══════════════════════════════════════════════════════════ */
+═══════════════════════════════════════════════ */
 function AIQueryPanel({ auth, initialContext }) {
   const [question, setQuestion] = useState("");
-  const [context, setContext]   = useState(initialContext || null); // { table, label }
+  const [context, setContext]   = useState(initialContext || null);
   const [loading, setLoading]   = useState(false);
-  const [result, setResult]     = useState(null); // { sql, data, rowCount, summary }
+  const [result, setResult]     = useState(null);
   const [error, setError]       = useState("");
   const [totals, setTotals]     = useState(false);
+  const [showSQL, setShowSQL]   = useState(false);
   const [history, setHistory]   = useState(() => { try { return JSON.parse(localStorage.getItem("erp_ai_history") || "[]"); } catch { return []; } });
 
   useEffect(() => { if (initialContext) setContext(initialContext); }, [initialContext?.table]);
 
   function addHistory(q) {
-    const h = [q, ...history.filter(x => x !== q)].slice(0, 10);
+    const h = [q, ...history.filter(x => x !== q)].slice(0, 12);
     setHistory(h);
     localStorage.setItem("erp_ai_history", JSON.stringify(h));
   }
@@ -481,39 +973,37 @@ function AIQueryPanel({ auth, initialContext }) {
       const data = await apiFetch("/api/query/adaptive", { method: "POST", token: auth.token, body });
       setResult(data);
       addHistory(q);
-    } catch (err) {
-      setError(err.message);
-    } finally { setLoading(false); }
+    } catch (err) { setError(err.message); }
+    finally { setLoading(false); }
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div>
-        <h2 className="text-lg font-bold text-slate-800">✨ AI Query</h2>
-        <p className="text-sm text-slate-500">Ask in plain English — the AI builds T-SQL, runs it, and shows results.</p>
+        <h2 className="text-xl font-bold text-slate-800">✨ AI Query</h2>
+        <p className="text-sm text-slate-500 mt-0.5">Ask in plain English — AI builds T-SQL, runs it, and charts the results.</p>
       </div>
 
       {context && (
-        <div className="flex items-center gap-2 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 text-sm text-blue-700">
+        <div className="flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2.5 text-sm text-indigo-700 fade-in">
           <span>🔍 Context: <strong>{context.label}</strong></span>
-          <button onClick={() => setContext(null)} className="ml-auto text-blue-400 hover:text-blue-700">✕</button>
+          <button onClick={() => setContext(null)} className="ml-auto text-indigo-400 hover:text-indigo-700">✕</button>
         </div>
       )}
 
-      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+      <div className="card p-5 space-y-3">
         <textarea value={question} onChange={e => setQuestion(e.target.value)}
           onKeyDown={e => { if (e.ctrlKey && e.key === "Enter") run(); }}
-          rows={3} placeholder="e.g. Top 10 products by total sales amount this month…  (Ctrl+Enter to run)"
-          className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none font-mono" />
+          rows={3} placeholder="e.g. Top 10 products by total sales this month…  (Ctrl+Enter to run)"
+          className="input-base resize-none font-mono text-sm leading-relaxed" />
 
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
-            <input type="checkbox" checked={totals} onChange={e => setTotals(e.target.checked)} className="rounded" />
+          <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer select-none">
+            <input type="checkbox" checked={totals} onChange={e => setTotals(e.target.checked)} className="rounded accent-indigo-600" />
             Add totals row
           </label>
-          <button onClick={() => run()} disabled={loading}
-            className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-5 py-2 rounded-lg text-sm font-semibold flex items-center gap-2">
-            {loading ? <><Spinner size={14}/>Running…</> : "✨ Ask AI"}
+          <button onClick={() => run()} disabled={loading} className="btn-primary">
+            {loading ? <><Spinner size={14} color="white"/>Running…</> : "✨ Ask AI"}
           </button>
         </div>
       </div>
@@ -521,28 +1011,46 @@ function AIQueryPanel({ auth, initialContext }) {
       {error && <Alert type="error" msg={error} onClose={() => setError("")} />}
 
       {result && (
-        <div className="space-y-3 fade-in">
+        <div className="space-y-4 fade-in">
+          {/* Summary */}
           {result.summary && (
-            <div className="bg-green-50 border border-green-200 rounded-xl p-4">
-              <p className="text-xs font-semibold text-green-600 mb-1">Plain-English Answer</p>
-              <p className="text-sm text-green-800 whitespace-pre-wrap">{result.summary}</p>
+            <div className="card p-4" style={{borderLeft:'4px solid #10b981'}}>
+              <p className="text-xs font-semibold text-emerald-600 mb-1.5 uppercase tracking-wide">Plain-English Answer</p>
+              <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-wrap">{result.summary}</p>
             </div>
           )}
 
+          {/* Stats bar */}
+          {result.data && result.data.length > 0 && <StatsBar rows={result.data} />}
+
+          {/* Chart — only if data is chartable */}
+          {result.data && result.data.length > 1 && (
+            <SmartChart rows={result.data} label="AI Result Chart" />
+          )}
+
+          {/* SQL toggle */}
           {result.sql && (
-            <div className="bg-slate-900 rounded-xl p-4">
-              <div className="flex items-center justify-between mb-2">
-                <p className="text-xs font-semibold text-slate-400">Generated SQL</p>
-                <CopyBtn text={result.sql} />
-              </div>
-              <pre className="text-xs text-green-400 overflow-auto">{result.sql}</pre>
+            <div>
+              <button onClick={() => setShowSQL(!showSQL)} className="btn-ghost text-xs flex items-center gap-1.5">
+                {showSQL ? "▼" : "▶"} {showSQL ? "Hide" : "Show"} generated SQL
+              </button>
+              {showSQL && (
+                <div className="mt-2 rounded-xl overflow-hidden fade-in" style={{background:'#0f172a'}}>
+                  <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/10">
+                    <p className="text-xs font-semibold text-slate-400">Generated SQL</p>
+                    <CopyBtn text={result.sql} />
+                  </div>
+                  <pre className="text-xs text-emerald-400 p-4 overflow-auto leading-relaxed">{result.sql}</pre>
+                </div>
+              )}
             </div>
           )}
 
+          {/* Data table */}
           {result.data && (
             <div>
-              <div className="flex items-center justify-between mb-2">
-                <p className="text-xs font-semibold text-slate-500">{result.rowCount ?? result.data.length} row(s)</p>
+              <div className="flex items-center justify-between mb-2.5">
+                <p className="text-xs font-semibold text-slate-500">{result.rowCount ?? result.data.length} row(s) returned</p>
                 <ExportCSV rows={result.data} filename="ai_result.csv" />
               </div>
               <DataTable rows={result.data} />
@@ -551,23 +1059,24 @@ function AIQueryPanel({ auth, initialContext }) {
         </div>
       )}
 
+      {/* Suggestions */}
       <div>
-        <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">💡 Suggestions</p>
+        <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2.5">💡 Suggestions</p>
         <div className="flex flex-wrap gap-2">
           {AI_SUGGESTIONS.map(s => (
-            <button key={s} onClick={() => { setQuestion(s); run(s); }}
-              className="text-xs border border-slate-200 bg-white px-3 py-1.5 rounded-full hover:border-blue-400 hover:text-blue-600 transition-colors">{s.length > 50 ? s.slice(0, 47) + "…" : s}</button>
+            <button key={s} onClick={() => { setQuestion(s); run(s); }} className="chip">{s.length > 50 ? s.slice(0, 47) + "…" : s}</button>
           ))}
         </div>
       </div>
 
       {history.length > 0 && (
         <div>
-          <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">🕐 Recent</p>
+          <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2.5">🕐 Recent</p>
           <div className="flex flex-wrap gap-2">
             {history.map(h => (
-              <button key={h} onClick={() => { setQuestion(h); run(h); }}
-                className="text-xs border border-slate-200 bg-white px-3 py-1.5 rounded-full hover:border-blue-400 hover:text-blue-600 max-w-xs overflow-hidden text-ellipsis whitespace-nowrap">{h.length > 55 ? h.slice(0, 52) + "…" : h}</button>
+              <button key={h} onClick={() => { setQuestion(h); run(h); }} className="chip max-w-xs overflow-hidden text-ellipsis whitespace-nowrap">
+                {h.length > 55 ? h.slice(0, 52) + "…" : h}
+              </button>
             ))}
           </div>
         </div>
@@ -576,9 +1085,9 @@ function AIQueryPanel({ auth, initialContext }) {
   );
 }
 
-/* ═══════════════════════════════════════════════════════════
+/* ═══════════════════════════════════════════════
    DATA PANEL
-═══════════════════════════════════════════════════════════ */
+═══════════════════════════════════════════════ */
 function DataPanel({ auth }) {
   const [config, setConfig]     = useState(null);
   const [dataset, setDataset]   = useState("");
@@ -615,40 +1124,37 @@ function DataPanel({ auth }) {
     try {
       const data = await apiFetch(`/api/dataset/${encodeURIComponent(dataset)}?${params}`, { token: auth.token });
       setResult(data);
-    } catch (err) {
-      setError(err.message);
-    } finally { setLoading(false); }
+    } catch (err) { setError(err.message); }
+    finally { setLoading(false); }
   }
 
-  const inp = "w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500";
-
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div>
-        <h2 className="text-lg font-bold text-slate-800">📊 Load Dataset</h2>
-        <p className="text-sm text-slate-500">Load a registered dataset directly from your ERP.</p>
+        <h2 className="text-xl font-bold text-slate-800">📊 Load Dataset</h2>
+        <p className="text-sm text-slate-500 mt-0.5">Load a registered dataset with filters and visualize it.</p>
       </div>
 
       {error && <Alert type="error" msg={error} onClose={() => setError("")} />}
 
-      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+      <div className="card p-5 space-y-3">
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-1">Dataset</label>
-            <select value={dataset} onChange={e => setDataset(e.target.value)} className={inp}>
+            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Dataset</label>
+            <select value={dataset} onChange={e => setDataset(e.target.value)} className="input-base">
               {(config?.datasets || []).map(d => <option key={d.key} value={d.key}>{d.label} — {d.objectName}</option>)}
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-1">Row limit (max 500)</label>
-            <input type="number" value={limit} min={1} max={500} onChange={e => setLimit(+e.target.value)} className={inp} />
+            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Row limit (max 500)</label>
+            <input type="number" value={limit} min={1} max={500} onChange={e => setLimit(+e.target.value)} className="input-base" />
           </div>
         </div>
 
         {f.financialYear?.enabled && (
           <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-1">Financial year (Apr–Mar)</label>
-            <select value={fySelect} onChange={e => setFy(e.target.value)} className={inp}>
+            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Financial year (Apr–Mar)</label>
+            <select value={fySelect} onChange={e => setFy(e.target.value)} className="input-base">
               <option value="">— Use date range below —</option>
               {["FY23","FY24","FY25","FY26","FY27"].map(y => <option key={y} value={y}>{y}</option>)}
             </select>
@@ -656,77 +1162,77 @@ function DataPanel({ auth }) {
         )}
         {f.date?.enabled && !fySelect && (
           <div className="grid grid-cols-2 gap-3">
-            <div><label className="block text-xs font-semibold text-slate-500 mb-1">From (dd.mm.yyyy)</label><input type="text" value={dateFrom} onChange={e => setFrom(e.target.value)} placeholder="01.04.2025" className={inp} /></div>
-            <div><label className="block text-xs font-semibold text-slate-500 mb-1">To (dd.mm.yyyy)</label><input type="text" value={dateTo} onChange={e => setTo(e.target.value)} placeholder="31.03.2026" className={inp} /></div>
+            <div><label className="block text-xs font-semibold text-slate-500 mb-1.5">From (dd.mm.yyyy)</label><input type="text" value={dateFrom} onChange={e => setFrom(e.target.value)} placeholder="01.04.2025" className="input-base" /></div>
+            <div><label className="block text-xs font-semibold text-slate-500 mb-1.5">To (dd.mm.yyyy)</label><input type="text" value={dateTo} onChange={e => setTo(e.target.value)} placeholder="31.03.2026" className="input-base" /></div>
           </div>
         )}
-        {f.branch?.enabled && (
-          <div><label className="block text-xs font-semibold text-slate-500 mb-1">Branch</label><input type="text" value={branch} onChange={e => setBranch(e.target.value)} placeholder="e.g. 01-SE" className={inp} /></div>
-        )}
-        {f.department?.enabled && (
-          <div><label className="block text-xs font-semibold text-slate-500 mb-1">Department</label><input type="text" value={dept} onChange={e => setDept(e.target.value)} placeholder="e.g. Saree" className={inp} /></div>
-        )}
-        {f.category?.enabled && (
-          <div><label className="block text-xs font-semibold text-slate-500 mb-1">Category</label><input type="text" value={cat} onChange={e => setCat(e.target.value)} placeholder="e.g. Emb" className={inp} /></div>
-        )}
-        {f.status?.enabled && (
-          <div><label className="block text-xs font-semibold text-slate-500 mb-1">Status</label><input type="text" value={status} onChange={e => setStatus(e.target.value)} className={inp} /></div>
-        )}
+        {f.branch?.enabled     && <div><label className="block text-xs font-semibold text-slate-500 mb-1.5">Branch</label><input type="text" value={branch} onChange={e => setBranch(e.target.value)} placeholder="e.g. 01-SE" className="input-base" /></div>}
+        {f.department?.enabled && <div><label className="block text-xs font-semibold text-slate-500 mb-1.5">Department</label><input type="text" value={dept} onChange={e => setDept(e.target.value)} placeholder="e.g. Saree" className="input-base" /></div>}
+        {f.category?.enabled   && <div><label className="block text-xs font-semibold text-slate-500 mb-1.5">Category</label><input type="text" value={cat} onChange={e => setCat(e.target.value)} placeholder="e.g. Emb" className="input-base" /></div>}
+        {f.status?.enabled     && <div><label className="block text-xs font-semibold text-slate-500 mb-1.5">Status</label><input type="text" value={status} onChange={e => setStatus(e.target.value)} className="input-base" /></div>}
 
-        <button onClick={loadDataset} disabled={loading || !dataset}
-          className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold py-2.5 rounded-lg text-sm flex items-center justify-center gap-2">
-          {loading ? <><Spinner size={14}/>Loading…</> : "Load into view"}
+        <button onClick={loadDataset} disabled={loading || !dataset} className="btn-primary w-full justify-center">
+          {loading ? <><Spinner size={14} color="white"/>Loading…</> : "Load into view"}
         </button>
       </div>
 
       {result && Array.isArray(result) && (
-        <div className="fade-in space-y-2">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold text-slate-500">{result.length} row(s) — {dataset}</p>
-            <ExportCSV rows={result} filename={`${dataset}.csv`} />
+        <div className="fade-in space-y-4">
+          {/* Stats */}
+          {result.length > 0 && <StatsBar rows={result} />}
+
+          {/* Chart */}
+          {result.length > 1 && <SmartChart rows={result} label={`${dataset} — Chart`} />}
+
+          {/* Table */}
+          <div>
+            <div className="flex items-center justify-between mb-2.5">
+              <p className="text-xs font-semibold text-slate-500">{result.length} row(s) — {dataset}</p>
+              <ExportCSV rows={result} filename={`${dataset}.csv`} />
+            </div>
+            <DataTable rows={result} />
           </div>
-          <DataTable rows={result} />
         </div>
       )}
     </div>
   );
 }
 
-/* ═══════════════════════════════════════════════════════════
-   SCHEDULE PANEL (info + config display)
-═══════════════════════════════════════════════════════════ */
-function SchedulePanel({ auth }) {
+/* ═══════════════════════════════════════════════
+   SCHEDULE PANEL
+═══════════════════════════════════════════════ */
+function SchedulePanel() {
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div>
-        <h2 className="text-lg font-bold text-slate-800">⏱ Schedule & Auto-Refresh</h2>
-        <p className="text-sm text-slate-500">Automated refreshes run via the Google Sheets add-on (Apps Script time triggers).</p>
+        <h2 className="text-xl font-bold text-slate-800">⏱ Schedule & Auto-Refresh</h2>
+        <p className="text-sm text-slate-500 mt-0.5">Automated refreshes via the Google Sheets add-on.</p>
       </div>
-      <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-800 space-y-2">
-        <p className="font-semibold">ℹ How scheduling works</p>
-        <ul className="list-disc list-inside space-y-1 text-xs">
-          <li>Open the Google Sheet → Extensions → ERP Connector → Open panel</li>
-          <li>Go to the <strong>Schedule</strong> tab</li>
-          <li>Choose interval: Hourly / Every 6 hrs / Every 12 hrs / Daily</li>
-          <li>Click <strong>Enable schedule</strong> — a time trigger runs as your Google account</li>
-          <li>Optionally set an alert email or Google Chat webhook</li>
-        </ul>
+      <div className="card p-5" style={{borderLeft:'4px solid #f59e0b'}}>
+        <p className="font-semibold text-slate-700 mb-3">ℹ How scheduling works</p>
+        <div className="space-y-2 text-sm text-slate-600">
+          <div className="flex items-start gap-2"><span className="text-indigo-500 font-bold">1.</span><span>Open the Google Sheet → Extensions → ERP Connector → Open panel</span></div>
+          <div className="flex items-start gap-2"><span className="text-indigo-500 font-bold">2.</span><span>Go to the <strong>Schedule</strong> tab inside the sidebar</span></div>
+          <div className="flex items-start gap-2"><span className="text-indigo-500 font-bold">3.</span><span>Choose an interval: Hourly / Every 6 hrs / Every 12 hrs / Daily</span></div>
+          <div className="flex items-start gap-2"><span className="text-indigo-500 font-bold">4.</span><span>Click <strong>Enable schedule</strong> — a time trigger runs under your Google account</span></div>
+          <div className="flex items-start gap-2"><span className="text-indigo-500 font-bold">5.</span><span>Optionally set an alert email or Google Chat webhook</span></div>
+        </div>
       </div>
-      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-sm">
-        <p className="font-semibold text-slate-700">Server-side scheduled refresh (coming soon)</p>
-        <p className="text-slate-500 text-xs">A future version will support server-side cron jobs so you don't need Google Sheets open. The API server can push refreshed data directly to your spreadsheet via the Sheets API.</p>
-        <div className="inline-flex items-center gap-2 bg-slate-100 rounded-lg px-3 py-2 text-xs text-slate-500">
+      <div className="card p-5">
+        <p className="font-semibold text-slate-700 mb-1.5">Server-side scheduled refresh <span className="badge bg-amber-100 text-amber-700 ml-2">Coming soon</span></p>
+        <p className="text-slate-500 text-sm">A future version will support server-side cron jobs so you don't need Google Sheets open. The API server can push refreshed data directly to your spreadsheet.</p>
+        <div className="mt-3 inline-flex items-center gap-2 bg-slate-50 rounded-xl px-3 py-2 text-xs text-slate-500 border border-slate-200">
           <span>API endpoint:</span>
-          <code className="font-mono text-blue-600">GET /api/dataset/:key</code>
+          <code className="font-mono text-indigo-600">GET /api/dataset/:key</code>
         </div>
       </div>
     </div>
   );
 }
 
-/* ═══════════════════════════════════════════════════════════
+/* ═══════════════════════════════════════════════
    ADMIN PANEL
-═══════════════════════════════════════════════════════════ */
+═══════════════════════════════════════════════ */
 function AdminPanel({ auth }) {
   const [users, setUsers]       = useState([]);
   const [roles, setRoles]       = useState({});
@@ -734,15 +1240,14 @@ function AdminPanel({ auth }) {
   const [saving, setSaving]     = useState(false);
   const [msg, setMsg]           = useState(null);
   const [showAdd, setShowAdd]   = useState(false);
-  const [pwdModal, setPwdModal] = useState(null); // { email }
+  const [pwdModal, setPwdModal] = useState(null);
   const [newUser, setNewUser]   = useState({ email: "", name: "", role: "viewer", password: "" });
 
   async function fetchUsers() {
     setLoading(true);
     try {
       const d = await apiFetch("/api/admin/users", { token: auth.token });
-      setUsers(d.users || []);
-      setRoles(d.roles || {});
+      setUsers(d.users || []); setRoles(d.roles || {});
     } catch (e) { setMsg({ type: "error", text: e.message }); }
     finally { setLoading(false); }
   }
@@ -760,34 +1265,27 @@ function AdminPanel({ auth }) {
     finally { setSaving(false); }
   }
 
-  function changeRole(email, role) {
-    setUsers(prev => prev.map(u => u.email === email ? { ...u, role } : u));
-  }
+  function changeRole(email, role) { setUsers(prev => prev.map(u => u.email === email ? { ...u, role } : u)); }
 
   async function deleteUser(email) {
     if (!confirm(`Remove user ${email}?`)) return;
-    const updated = users.filter(u => u.email !== email);
-    await saveUsers(updated);
+    await saveUsers(users.filter(u => u.email !== email));
   }
 
   async function addUser(e) {
     e.preventDefault();
-    if (!newUser.email || !newUser.role || !newUser.password) {
-      setMsg({ type: "error", text: "Email, role, and password are required." }); return;
-    }
+    if (!newUser.email || !newUser.role || !newUser.password) { setMsg({ type: "error", text: "Email, role, and password are required." }); return; }
+    const createdEmail = newUser.email.trim();
     setSaving(true); setMsg(null);
     try {
-      // 1) Save user list (adds the new user)
-      const updated = [...users, { email: newUser.email, name: newUser.name, role: newUser.role }];
+      const updated = [...users, { email: createdEmail, name: newUser.name, role: newUser.role }];
       await apiFetch("/api/admin/users", { method: "POST", token: auth.token,
         body: { users: updated.map(u => ({ email: u.email, role: u.role, name: u.name || "" })) } });
-      // 2) Set the password
-      await apiFetch(`/api/admin/users/${encodeURIComponent(newUser.email)}/set-password`, {
+      await apiFetch(`/api/admin/users/${encodeURIComponent(createdEmail)}/set-password`, {
         method: "POST", token: auth.token, body: { newPassword: newUser.password } });
-      setUsers(updated);
-      setShowAdd(false);
+      setUsers(updated); setShowAdd(false);
       setNewUser({ email: "", name: "", role: "viewer", password: "" });
-      setMsg({ type: "ok", text: `User ${newUser.email} created.` });
+      setMsg({ type: "ok", text: `User ${createdEmail} created.` });
     } catch (e) { setMsg({ type: "error", text: e.message }); }
     finally { setSaving(false); }
   }
@@ -803,106 +1301,103 @@ function AdminPanel({ auth }) {
   }
 
   const roleKeys = Object.keys(roles);
-  const inp = "w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500";
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-lg font-bold text-slate-800">🔑 User Management</h2>
-          <p className="text-sm text-slate-500">Admin-only: manage login credentials and roles.</p>
+          <h2 className="text-xl font-bold text-slate-800">🔑 User Management</h2>
+          <p className="text-sm text-slate-500 mt-0.5">Manage login credentials and roles.</p>
         </div>
-        <button onClick={() => setShowAdd(!showAdd)}
-          className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-blue-700">
-          + Add user
-        </button>
+        <button onClick={() => setShowAdd(!showAdd)} className="btn-primary">+ Add user</button>
       </div>
 
       {msg && <Alert type={msg.type} msg={msg.text} onClose={() => setMsg(null)} />}
 
       {showAdd && (
-        <form onSubmit={addUser} className="bg-white border border-blue-200 rounded-xl p-4 space-y-3 fade-in">
-          <p className="text-sm font-semibold text-slate-700">New user</p>
+        <form onSubmit={addUser} className="card p-5 space-y-3 fade-in" style={{borderTop:'3px solid #6366f1'}}>
+          <p className="text-sm font-bold text-slate-700">New user</p>
           <div className="grid grid-cols-2 gap-3">
-            <div><label className="block text-xs font-semibold text-slate-500 mb-1">Email</label>
-              <input type="email" required value={newUser.email} onChange={e => setNewUser({...newUser, email: e.target.value})} className={inp} placeholder="user@company.com" /></div>
-            <div><label className="block text-xs font-semibold text-slate-500 mb-1">Name</label>
-              <input type="text" value={newUser.name} onChange={e => setNewUser({...newUser, name: e.target.value})} className={inp} placeholder="Full name" /></div>
-            <div><label className="block text-xs font-semibold text-slate-500 mb-1">Role</label>
-              <select value={newUser.role} onChange={e => setNewUser({...newUser, role: e.target.value})} className={inp}>
-                {roleKeys.map(r => <option key={r} value={r}>{r}</option>)}
-              </select></div>
-            <div><label className="block text-xs font-semibold text-slate-500 mb-1">Password</label>
-              <input type="password" required value={newUser.password} onChange={e => setNewUser({...newUser, password: e.target.value})} className={inp} placeholder="Min 8 chars" /></div>
+            <div><label className="block text-xs font-semibold text-slate-500 mb-1.5">Email</label>
+              <input type="email" required value={newUser.email} onChange={e => setNewUser({...newUser, email: e.target.value})} className="input-base" placeholder="user@company.com" /></div>
+            <div><label className="block text-xs font-semibold text-slate-500 mb-1.5">Name</label>
+              <input type="text" value={newUser.name} onChange={e => setNewUser({...newUser, name: e.target.value})} className="input-base" placeholder="Full name" /></div>
+            <div><label className="block text-xs font-semibold text-slate-500 mb-1.5">Role</label>
+              <select value={newUser.role} onChange={e => setNewUser({...newUser, role: e.target.value})} className="input-base">
+                {roleKeys.map(r => <option key={r} value={r}>{r}</option>)}</select></div>
+            <div><label className="block text-xs font-semibold text-slate-500 mb-1.5">Password</label>
+              <input type="password" required value={newUser.password} onChange={e => setNewUser({...newUser, password: e.target.value})} className="input-base" placeholder="Min 8 chars" /></div>
           </div>
           <div className="flex gap-2">
-            <button type="submit" disabled={saving} className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50">{saving ? "Creating…" : "Create user"}</button>
-            <button type="button" onClick={() => setShowAdd(false)} className="border border-slate-200 px-4 py-2 rounded-lg text-sm">Cancel</button>
+            <button type="submit" disabled={saving} className="btn-primary">{saving ? "Creating…" : "Create user"}</button>
+            <button type="button" onClick={() => setShowAdd(false)} className="btn-ghost">Cancel</button>
           </div>
         </form>
       )}
 
-      {loading ? <div className="flex items-center gap-2 text-slate-400 text-sm py-4"><Spinner />Loading users…</div> : (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <table className="w-full text-sm">
-            <thead><tr className="bg-slate-50 text-xs text-slate-500 font-semibold uppercase tracking-wide border-b border-slate-200">
-              <th className="text-left px-4 py-3">Name / Email</th>
-              <th className="text-left px-4 py-3">Role</th>
-              <th className="text-left px-4 py-3">Features</th>
-              <th className="text-left px-4 py-3">Password</th>
-              <th className="px-4 py-3"></th>
-            </tr></thead>
-            <tbody>
-              {users.map(u => {
-                const rf = roles[u.role]?.features || [];
-                return (
-                  <tr key={u.email} className="border-b border-slate-100 last:border-0">
-                    <td className="px-4 py-3">
-                      <p className="font-medium text-slate-800">{u.name || "—"}</p>
-                      <p className="text-xs text-slate-400">{u.email}</p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <select value={u.role} onChange={e => changeRole(u.email, e.target.value)}
-                        className="border border-slate-200 rounded-lg px-2 py-1 text-xs">
-                        {roleKeys.map(r => <option key={r} value={r}>{r}</option>)}
-                      </select>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap gap-1">
-                        {rf.map(feat => <span key={feat} className="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">{feat}</span>)}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className={`text-xs px-2 py-0.5 rounded-full ${u.passwordHash ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>
-                        {u.passwordHash ? "Set" : "Not set"}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex gap-2 justify-end">
-                        <button onClick={() => setPwdModal({ email: u.email })}
-                          className="text-xs px-2 py-1 bg-slate-100 hover:bg-slate-200 rounded text-slate-600">Reset pwd</button>
-                        {u.email !== auth.email && (
-                          <button onClick={() => deleteUser(u.email)}
-                            className="text-xs px-2 py-1 bg-red-50 hover:bg-red-100 rounded text-red-600">Remove</button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          <div className="px-4 py-3 border-t border-slate-100 flex justify-end">
-            <button onClick={() => saveUsers(users)} disabled={saving}
-              className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50 hover:bg-blue-700">
-              {saving ? "Saving…" : "Save role changes"}
-            </button>
+      {loading
+        ? <div className="flex items-center gap-2.5 text-slate-400 text-sm py-6"><Spinner/>Loading users…</div>
+        : (
+          <div className="card overflow-hidden">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-xs text-slate-400 font-semibold uppercase tracking-wide border-b border-slate-100 bg-slate-50/80">
+                  <th className="text-left px-5 py-3.5">Name / Email</th>
+                  <th className="text-left px-5 py-3.5">Role</th>
+                  <th className="text-left px-5 py-3.5">Features</th>
+                  <th className="text-left px-5 py-3.5">Password</th>
+                  <th className="px-5 py-3.5"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {users.map(u => {
+                  const rf = roles[u.role]?.features || [];
+                  return (
+                    <tr key={u.email} className="border-b border-slate-50 hover:bg-slate-50/70 transition-colors last:border-0">
+                      <td className="px-5 py-3.5">
+                        <p className="font-semibold text-slate-800">{u.name || "—"}</p>
+                        <p className="text-xs text-slate-400 mt-0.5">{u.email}</p>
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <select value={u.role} onChange={e => changeRole(u.email, e.target.value)}
+                          className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                          {roleKeys.map(r => <option key={r} value={r}>{r}</option>)}
+                        </select>
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <div className="flex flex-wrap gap-1">
+                          {rf.map(feat => <span key={feat} className="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">{feat}</span>)}
+                        </div>
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <span className={`badge ${u.passwordHash ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
+                          {u.passwordHash ? "Set" : "Not set"}
+                        </span>
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <div className="flex gap-2 justify-end">
+                          <button onClick={() => setPwdModal({ email: u.email })} className="btn-ghost text-xs px-2.5 py-1.5">Reset pwd</button>
+                          {u.email !== auth.email && (
+                            <button onClick={() => deleteUser(u.email)}
+                              className="text-xs px-2.5 py-1.5 bg-red-50 hover:bg-red-100 rounded-lg text-red-600 border border-red-100 transition-colors">Remove</button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <div className="px-5 py-3.5 border-t border-slate-100 flex justify-end bg-slate-50/50">
+              <button onClick={() => saveUsers(users)} disabled={saving} className="btn-primary">
+                {saving ? "Saving…" : "Save role changes"}
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        )
+      }
 
       <RoleInfo roles={roles} />
-
       {pwdModal && <ResetPwdModal email={pwdModal.email} onConfirm={resetPassword} onClose={() => setPwdModal(null)} />}
     </div>
   );
@@ -910,15 +1405,15 @@ function AdminPanel({ auth }) {
 
 function RoleInfo({ roles }) {
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-4">
-      <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Role definitions (from users-config.json)</p>
+    <div className="card p-5">
+      <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-4">Role definitions</p>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         {Object.entries(roles).map(([role, def]) => (
-          <div key={role} className="bg-slate-50 rounded-lg p-3">
-            <p className={`inline-block text-xs font-bold px-2 py-0.5 rounded-full mb-2 ${ROLE_COLORS[role] || "bg-slate-200 text-slate-700"}`}>{role}</p>
-            <p className="text-xs text-slate-500 mb-1">Datasets: {def.datasets === "*" ? "All" : (def.datasets || []).join(", ")}</p>
+          <div key={role} className="bg-slate-50 rounded-xl p-4 border border-slate-100">
+            <span className={`badge mb-2 ${ROLE_COLORS_LIGHT[role] || "bg-slate-100 text-slate-700"}`}>{role}</span>
+            <p className="text-xs text-slate-500 mb-2">Datasets: {def.datasets === "*" ? "All" : (def.datasets || []).join(", ")}</p>
             <div className="flex flex-wrap gap-1">
-              {(def.features || []).map(f => <span key={f} className="text-xs bg-white border border-slate-200 text-slate-600 px-1.5 py-0.5 rounded">{f}</span>)}
+              {(def.features || []).map(f => <span key={f} className="text-xs bg-white border border-slate-200 text-slate-600 px-2 py-0.5 rounded-lg">{f}</span>)}
             </div>
           </div>
         ))}
@@ -930,56 +1425,71 @@ function RoleInfo({ roles }) {
 function ResetPwdModal({ email, onConfirm, onClose }) {
   const [pwd, setPwd] = useState("");
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 fade-in">
-        <h3 className="font-bold text-base mb-1">Reset password</h3>
+    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
+      <div className="card w-full max-w-sm p-6 fade-in">
+        <h3 className="font-bold text-base mb-0.5 text-slate-800">Reset password</h3>
         <p className="text-xs text-slate-400 mb-4">{email}</p>
         <input type="password" value={pwd} onChange={e => setPwd(e.target.value)}
           placeholder="New password (min 8 chars)"
-          className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 mb-4" />
+          className="input-base mb-4" />
         <div className="flex gap-2">
-          <button onClick={() => onConfirm(email, pwd)} className="flex-1 bg-blue-600 text-white rounded-lg py-2 text-sm font-semibold">Reset</button>
-          <button onClick={onClose} className="flex-1 border border-slate-200 rounded-lg py-2 text-sm">Cancel</button>
+          <button onClick={() => onConfirm(email, pwd)} className="btn-primary flex-1 justify-center">Reset</button>
+          <button onClick={onClose} className="btn-ghost flex-1">Cancel</button>
         </div>
       </div>
     </div>
   );
 }
 
-/* ═══════════════════════════════════════════════════════════
+/* ═══════════════════════════════════════════════
    SETTINGS PANEL
-═══════════════════════════════════════════════════════════ */
+═══════════════════════════════════════════════ */
 function SettingsPanel({ auth }) {
   const [apiUrl, setApiUrl] = useState(getApiBase());
-  const [saved, setSaved]   = useState(false);
-  function save() { localStorage.setItem("erp_api_base", apiUrl.trim().replace(/\/+$/, "")); setSaved(true); setTimeout(() => setSaved(false), 2000); }
+  const [saved, setSaved] = useState(false);
+  function save() { localStorage.setItem("erp_api_base", apiUrl.trim().replace(/\/+$/, "")); setSaved(true); setTimeout(() => setSaved(false), 2500); }
   return (
-    <div className="space-y-4">
-      <h2 className="text-lg font-bold text-slate-800">⚙ Settings</h2>
-      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-        <div>
-          <label className="block text-xs font-semibold text-slate-500 mb-1">API base URL</label>
-          <input type="text" value={apiUrl} onChange={e => setApiUrl(e.target.value)}
-            className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono" />
-          <p className="text-xs text-slate-400 mt-1">Changes apply after you click Save and reload the page.</p>
-        </div>
-        <button onClick={save} className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-blue-700">
-          {saved ? "✓ Saved" : "Save"}
-        </button>
+    <div className="space-y-5">
+      <div>
+        <h2 className="text-xl font-bold text-slate-800">⚙ Settings</h2>
+        <p className="text-sm text-slate-500 mt-0.5">Configure API connection and view session info.</p>
       </div>
-      <div className="bg-white border border-slate-200 rounded-xl p-4 text-sm space-y-2">
+      <div className="card p-5 space-y-3">
+        <div>
+          <label className="block text-xs font-semibold text-slate-500 mb-1.5">API base URL</label>
+          <input type="text" value={apiUrl} onChange={e => setApiUrl(e.target.value)} className="input-base font-mono text-sm" />
+          <p className="text-xs text-slate-400 mt-1.5">Changes apply after saving and reloading.</p>
+        </div>
+        <button onClick={save} className="btn-primary">{saved ? "✓ Saved" : "Save"}</button>
+      </div>
+      <div className="card p-5 space-y-3">
         <p className="font-semibold text-slate-700">Session info</p>
-        <p className="text-slate-500 text-xs">Logged in as: <strong>{auth.name}</strong> ({auth.email})</p>
-        <p className="text-slate-500 text-xs">Role: <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-bold ${ROLE_COLORS[auth.role] || "bg-slate-100 text-slate-700"}`}>{auth.role}</span></p>
-        <p className="text-slate-500 text-xs">Features: {(auth.features || []).join(", ")}</p>
+        <div className="space-y-2 text-sm">
+          <div className="flex items-center gap-2">
+            <span className="text-slate-500 w-20 flex-shrink-0 text-xs">Name</span>
+            <span className="font-medium text-slate-800">{auth.name}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-slate-500 w-20 flex-shrink-0 text-xs">Email</span>
+            <span className="text-slate-600">{auth.email}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-slate-500 w-20 flex-shrink-0 text-xs">Role</span>
+            <span className={`badge ${ROLE_COLORS_LIGHT[auth.role] || "bg-slate-100 text-slate-700"}`}>{auth.role}</span>
+          </div>
+          <div className="flex items-start gap-2">
+            <span className="text-slate-500 w-20 flex-shrink-0 text-xs mt-0.5">Features</span>
+            <div className="flex flex-wrap gap-1">{(auth.features || []).map(f => <span key={f} className="badge bg-slate-100 text-slate-600">{f}</span>)}</div>
+          </div>
+        </div>
       </div>
     </div>
   );
 }
 
-/* ═══════════════════════════════════════════════════════════
-   DASHBOARD (sidebar + main)
-═══════════════════════════════════════════════════════════ */
+/* ═══════════════════════════════════════════════
+   DASHBOARD (dark sidebar + main content)
+═══════════════════════════════════════════════ */
 const NAV_ITEMS = [
   { key: "ai",       label: "AI Query",  icon: "✨", feature: "ai"       },
   { key: "data",     label: "Data",      icon: "📊", feature: "data"     },
@@ -990,107 +1500,153 @@ const NAV_ITEMS = [
 ];
 
 function Dashboard({ auth, onLogout }) {
-  const [section, setSection]       = useState("ai");
-  const [aiContext, setAiContext]    = useState(null);
+  const [section, setSection]         = useState("ai");
+  const [aiContext, setAiContext]      = useState(null);
   const [showChangePwd, setChangePwd] = useState(auth.firstRun);
-  const [sidebarOpen, setSidebar]   = useState(true);
+  const [sidebarOpen, setSidebar]     = useState(true);
 
-  function handleAskAI(table, label) {
-    setAiContext({ table, label });
-    setSection("ai");
-  }
+  function handleAskAI(table, label) { setAiContext({ table, label }); setSection("ai"); }
 
-  const features = auth.features || [];
+  const features   = auth.features || [];
   const visibleNav = NAV_ITEMS.filter(n => !n.feature || features.includes(n.feature));
+  const currentNav = NAV_ITEMS.find(n => n.key === section);
 
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50">
-      {/* Sidebar */}
-      <aside className={`${sidebarOpen ? "w-56" : "w-14"} flex-shrink-0 bg-white border-r border-slate-200 flex flex-col transition-all duration-200`}>
+    <div className="flex h-screen overflow-hidden" style={{background:'#f8fafc'}}>
+
+      {/* Dark Sidebar */}
+      <aside className={`${sidebarOpen ? "w-56" : "w-14"} flex-shrink-0 flex flex-col transition-all duration-200 overflow-hidden`}
+        style={{background:'#0f172a',borderRight:'1px solid rgba(255,255,255,0.06)'}}>
+
         {/* Logo */}
-        <div className="h-14 flex items-center gap-3 px-4 border-b border-slate-100">
-          <div className="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-sm flex-shrink-0">E</div>
-          {sidebarOpen && <span className="font-bold text-slate-800 text-sm">ERP Connect</span>}
+        <div className={`h-14 flex items-center gap-3 border-b flex-shrink-0 ${sidebarOpen ? 'px-4' : 'px-3 justify-center'}`}
+          style={{borderColor:'rgba(255,255,255,0.07)'}}>
+          <div className="w-8 h-8 rounded-xl flex items-center justify-center text-white font-bold text-sm flex-shrink-0"
+            style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)',boxShadow:'0 2px 8px rgba(99,102,241,0.5)'}}>E</div>
+          {sidebarOpen && (
+            <div>
+              <p className="font-bold text-white text-sm leading-tight">ERP Connect</p>
+              <p className="text-xs" style={{color:'rgba(255,255,255,0.3)'}}>Dashboard</p>
+            </div>
+          )}
         </div>
 
         {/* Nav */}
-        <nav className="flex-1 py-3 overflow-y-auto">
+        <nav className="flex-1 py-2 overflow-y-auto">
           {visibleNav.map(n => (
             <button key={n.key} onClick={() => setSection(n.key)}
-              className={`sidebar-item w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium rounded-none
-                ${section === n.key ? "bg-blue-50 text-blue-700 border-r-2 border-blue-600" : "text-slate-600 hover:bg-slate-50 hover:text-slate-800"}`}>
+              className={`nav-item sidebar-item w-full flex items-center gap-3 py-2.5 text-sm font-medium
+                ${sidebarOpen ? 'px-4' : 'px-0 justify-center'}
+                ${section === n.key ? 'nav-active' : 'text-slate-400'}`}
+              title={!sidebarOpen ? n.label : undefined}>
               <span className="text-base flex-shrink-0">{n.icon}</span>
               {sidebarOpen && <span>{n.label}</span>}
             </button>
           ))}
         </nav>
 
-        {/* User + logout */}
-        <div className="border-t border-slate-100 p-3">
+        {/* User info + logout */}
+        <div className="flex-shrink-0 p-3 border-t" style={{borderColor:'rgba(255,255,255,0.07)'}}>
           {sidebarOpen ? (
-            <div className="space-y-1">
-              <p className="text-xs font-semibold text-slate-700 truncate">{auth.name}</p>
-              <p className="text-xs text-slate-400 truncate">{auth.email}</p>
-              <div className="flex items-center gap-1 mt-1">
-                <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${ROLE_COLORS[auth.role] || "bg-slate-100 text-slate-700"}`}>{auth.role}</span>
+            <div>
+              <div className="flex items-center gap-2.5 mb-2">
+                <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 font-bold text-xs text-white"
+                  style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)'}}>
+                  {(auth.name || auth.email || "?")[0].toUpperCase()}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-white truncate">{auth.name}</p>
+                  <p className="text-xs truncate" style={{color:'rgba(255,255,255,0.35)'}}>{auth.email}</p>
+                </div>
               </div>
-              <div className="flex gap-1 mt-2">
-                <button onClick={() => setChangePwd(true)} className="flex-1 text-xs py-1 border border-slate-200 rounded hover:bg-slate-50">🔒 Pwd</button>
-                <button onClick={() => { clearAuth(); onLogout(); }} className="flex-1 text-xs py-1 border border-slate-200 rounded hover:bg-red-50 hover:text-red-600 hover:border-red-200">Out</button>
+              <div className="flex items-center gap-1 mb-2.5">
+                <span className={`badge ${ROLE_COLORS[auth.role] || "bg-slate-500/15 text-slate-400"}`}>{auth.role}</span>
+              </div>
+              <div className="flex gap-1">
+                <button onClick={() => setChangePwd(true)}
+                  className="flex-1 text-xs py-1.5 rounded-lg text-center transition-colors"
+                  style={{background:'rgba(255,255,255,0.06)',color:'rgba(255,255,255,0.5)'}}
+                  onMouseEnter={e => e.target.style.background='rgba(255,255,255,0.1)'}
+                  onMouseLeave={e => e.target.style.background='rgba(255,255,255,0.06)'}>🔒</button>
+                <button onClick={() => { clearAuth(); onLogout(); }}
+                  className="flex-1 text-xs py-1.5 rounded-lg text-center transition-colors"
+                  style={{background:'rgba(255,255,255,0.06)',color:'rgba(255,255,255,0.5)'}}
+                  onMouseEnter={e => { e.target.style.background='rgba(239,68,68,0.2)'; e.target.style.color='#fca5a5'; }}
+                  onMouseLeave={e => { e.target.style.background='rgba(255,255,255,0.06)'; e.target.style.color='rgba(255,255,255,0.5)'; }}>Out</button>
               </div>
             </div>
           ) : (
-            <button onClick={() => { clearAuth(); onLogout(); }} className="w-full text-base hover:text-red-500" title="Logout">→</button>
+            <button onClick={() => { clearAuth(); onLogout(); }}
+              className="w-full text-lg transition-colors"
+              style={{color:'rgba(255,255,255,0.4)'}}
+              onMouseEnter={e => e.target.style.color='#fca5a5'}
+              onMouseLeave={e => e.target.style.color='rgba(255,255,255,0.4)'}
+              title="Logout">→</button>
           )}
         </div>
       </aside>
 
-      {/* Main content */}
-      <main className="flex-1 overflow-y-auto">
+      {/* Main Content */}
+      <main className="flex-1 overflow-y-auto flex flex-col min-w-0">
         {/* Top bar */}
-        <header className="h-14 bg-white border-b border-slate-200 flex items-center px-5 gap-4 sticky top-0 z-10">
-          <button onClick={() => setSidebar(!sidebarOpen)} className="text-slate-400 hover:text-slate-700 text-lg">☰</button>
-          <span className="font-semibold text-slate-700 text-sm">{NAV_ITEMS.find(n => n.key === section)?.label}</span>
-          <div className="ml-auto flex items-center gap-2 text-xs text-slate-400">
-            <span className="hidden sm:block">{getApiBase()}</span>
-            <span className="w-2 h-2 rounded-full bg-green-400"></span>
+        <header className="h-14 bg-white border-b border-slate-100 flex items-center px-5 gap-4 sticky top-0 z-10 flex-shrink-0"
+          style={{boxShadow:'0 1px 8px rgba(0,0,0,0.04)'}}>
+          <button onClick={() => setSidebar(!sidebarOpen)}
+            className="text-slate-400 hover:text-slate-700 transition-colors p-1.5 rounded-lg hover:bg-slate-100">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+              <rect y="2" width="16" height="1.5" rx="0.75"/>
+              <rect y="7.25" width="16" height="1.5" rx="0.75"/>
+              <rect y="12.5" width="16" height="1.5" rx="0.75"/>
+            </svg>
+          </button>
+          <div className="flex items-center gap-2">
+            <span className="text-base">{currentNav?.icon}</span>
+            <span className="font-semibold text-slate-700 text-sm">{currentNav?.label}</span>
+          </div>
+
+          {/* First-run banner */}
+          {auth.firstRun && !showChangePwd && (
+            <div className="ml-4 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-700 fade-in">
+              <span>⚠ Please set a permanent password</span>
+              <button onClick={() => setChangePwd(true)} className="font-semibold hover:underline">Change now</button>
+            </div>
+          )}
+
+          <div className="ml-auto flex items-center gap-3">
+            <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-400">
+              <div className="w-2 h-2 rounded-full bg-emerald-400"/>
+              <span>Connected</span>
+            </div>
           </div>
         </header>
 
-        {/* First-run banner */}
-        {auth.firstRun && !showChangePwd && (
-          <div className="bg-amber-50 border-b border-amber-200 px-5 py-3 flex items-center gap-3 text-sm text-amber-800">
-            <span>⚠ You're using the default password. Please change it.</span>
-            <button onClick={() => setChangePwd(true)} className="text-xs bg-amber-600 text-white px-3 py-1 rounded-lg hover:bg-amber-700">Change now</button>
-          </div>
-        )}
-
-        <div className="p-5 max-w-5xl mx-auto">
-          {section === "ai"       && <AIQueryPanel auth={auth} initialContext={aiContext} />}
+        {/* Panel content */}
+        <div className="flex-1 p-6 max-w-5xl w-full mx-auto">
+          {section === "ai"       && <AIQueryPanel key="ai" auth={auth} initialContext={aiContext} />}
           {section === "data"     && <DataPanel auth={auth} />}
           {section === "explorer" && <ExplorerPanel auth={auth} onAskAI={handleAskAI} />}
           {section === "schedule" && <SchedulePanel auth={auth} />}
-          {section === "admin"    && features.includes("admin") && <AdminPanel auth={auth} />}
+          {section === "admin"    && auth.features?.includes("admin") && <AdminPanel auth={auth} />}
           {section === "settings" && <SettingsPanel auth={auth} />}
         </div>
       </main>
 
-      {showChangePwd && <ChangePasswordModal auth={auth} onClose={() => setChangePwd(false)} />}
+      {showChangePwd && <ChangePasswordModal auth={auth} onClose={() => { setChangePwd(false); clearAuth(); onLogout(); }} />}
     </div>
   );
 }
 
-/* ═══════════════════════════════════════════════════════════
+/* ═══════════════════════════════════════════════
    APP ROOT
-═══════════════════════════════════════════════════════════ */
+═══════════════════════════════════════════════ */
 function App() {
-  const [session, setSession] = useState(loadAuth);
+  const [auth, setAuth] = useState(() => loadAuth());
 
-  function handleLogin(s) { setSession(s); }
-  function handleLogout()  { setSession(null); }
+  function handleLogin(session) { setAuth(session); }
+  function handleLogout() { setAuth(null); }
 
-  if (!session) return <LoginPage onLogin={handleLogin} />;
-  return <Dashboard auth={session} onLogout={handleLogout} />;
+  if (!auth) return <LoginPage onLogin={handleLogin} />;
+  return <Dashboard auth={auth} onLogout={handleLogout} />;
 }
 
 ReactDOM.render(<App />, document.getElementById("root"));

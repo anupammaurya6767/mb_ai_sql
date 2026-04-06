@@ -131,8 +131,9 @@ function verifyPassword(password, stored) {
  * @returns {{ ok: boolean, firstRun: boolean }}
  */
 function checkUserPassword(password, userEntry) {
-  if (userEntry.passwordHash) {
-    return { ok: verifyPassword(password, userEntry.passwordHash), firstRun: false };
+  const stored = String(userEntry.passwordHash || "").trim();
+  if (stored) {
+    return { ok: verifyPassword(password, stored), firstRun: false };
   }
   // No hash set yet → allow the ADMIN_DEFAULT_PASSWORD env var (first-run only)
   const defaultPwd = String(process.env.ADMIN_DEFAULT_PASSWORD || "Admin@1234");
