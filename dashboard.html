@@ -1114,16 +1114,27 @@ function ObjectCard({ obj, type, auth, cols, expanded, onToggle, onPreview, onAs
    AI QUERY PANEL
 ═══════════════════════════════════════════════ */
 function AIQueryPanel({ auth, initialContext }) {
-  const [question, setQuestion] = useState("");
-  const [context, setContext]   = useState(initialContext || null);
-  const [loading, setLoading]   = useState(false);
-  const [result, setResult]     = useState(null);
-  const [error, setError]       = useState("");
-  const [totals, setTotals]     = useState(false);
-  const [showSQL, setShowSQL]   = useState(false);
-  const [history, setHistory]   = useState(() => { try { return JSON.parse(localStorage.getItem("erp_ai_history") || "[]"); } catch { return []; } });
+  const [question, setQuestion]       = useState("");
+  const [context, setContext]         = useState(initialContext || null);
+  const [loading, setLoading]         = useState(false);
+  const [result, setResult]           = useState(null);       // last DB result
+  const [error, setError]             = useState("");
+  const [totals, setTotals]           = useState(false);
+  const [showSQL, setShowSQL]         = useState(false);
+  const [history, setHistory]         = useState(() => { try { return JSON.parse(localStorage.getItem("erp_ai_history") || "[]"); } catch { return []; } });
+
+  // Follow-up conversation state
+  const [followUp, setFollowUp]       = useState("");         // current follow-up input
+  const [followLoading, setFollowLoad]= useState(false);
+  const [conversation, setConversation] = useState([]);       // [{ role: "user"|"ai", text }]
+  const followEndRef = React.useRef(null);
 
   useEffect(() => { if (initialContext) setContext(initialContext); }, [initialContext?.table]);
+
+  // Auto-scroll conversation to bottom when new messages arrive
+  useEffect(() => {
+    if (followEndRef.current) followEndRef.current.scrollIntoView({ behavior: "smooth" });
+  }, [conversation]);
 
   function addHistory(q) {
     const h = [q, ...history.filter(x => x !== q)].slice(0, 12);
@@ -1131,19 +1142,45 @@ function AIQueryPanel({ auth, initialContext }) {
     localStorage.setItem("erp_ai_history", JSON.stringify(h));
   }
 
+  // Run a brand-new SQL query
   async function run(q) {
     q = (q || question).trim();
     if (!q) { setError("Enter a question first."); return; }
-    setLoading(true); setError(""); setResult(null);
+    setLoading(true); setError(""); setResult(null); setConversation([]);
     try {
       const body = { question: q };
       if (context?.table) body.tableHint = context.table;
       if (totals) body.includeTotals = true;
       const data = await apiFetch("/api/query/adaptive", { method: "POST", token: auth.token, body });
-      setResult(data);
+      setResult({ ...data, _question: q });   // store originating question alongside result
       addHistory(q);
     } catch (err) { setError(err.message); }
     finally { setLoading(false); }
+  }
+
+  // Send a follow-up analytical question about the existing result
+  async function sendFollowUp() {
+    const q = followUp.trim();
+    if (!q || !result) return;
+    setFollowUp("");
+    setConversation(prev => [...prev, { role: "user", text: q }]);
+    setFollowLoad(true);
+    try {
+      const body = {
+        question: q,
+        contextData: {
+          previousQuestion: result._question || "",
+          previousSQL:      result.sql || "",
+          data:             result.data || [],
+        },
+      };
+      const resp = await apiFetch("/api/query/adaptive", { method: "POST", token: auth.token, body });
+      // Server returns { type: "analysis", answer } for follow-ups
+      const answer = resp.answer || resp.summary || JSON.stringify(resp);
+      setConversation(prev => [...prev, { role: "ai", text: answer }]);
+    } catch (err) {
+      setConversation(prev => [...prev, { role: "ai", text: "⚠️ " + err.message }]);
+    } finally { setFollowLoad(false); }
   }
 
   return (
@@ -1189,6 +1226,13 @@ function AIQueryPanel({ auth, initialContext }) {
             </div>
           )}
 
+          {/* Auto-retry badge */}
+          {result.retried && (
+            <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+              <span>⚡ Auto-corrected SQL error — query was retried and succeeded.</span>
+            </div>
+          )}
+
           {/* Stats bar */}
           {result.data && result.data.length > 0 && <StatsBar rows={result.data} />}
 
@@ -1225,6 +1269,64 @@ function AIQueryPanel({ auth, initialContext }) {
               <DataTable rows={result.data} />
             </div>
           )}
+
+          {/* ── Follow-up conversation ─────────────────────────────── */}
+          <div className="card p-4 space-y-3" style={{borderLeft:'4px solid #6366f1'}}>
+            <p className="text-xs font-bold text-indigo-500 uppercase tracking-wide">💬 Ask about this data</p>
+            <p className="text-xs text-slate-500">Ask follow-up questions — AI will analyse the results above without running a new query.</p>
+
+            {/* Chat thread */}
+            {conversation.length > 0 && (
+              <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                {conversation.map((msg, i) => (
+                  <div key={i} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
+                    <div className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
+                      msg.role === "user"
+                        ? "bg-indigo-600 text-white rounded-br-md"
+                        : "bg-slate-100 text-slate-800 rounded-bl-md"
+                    }`}>
+                      {msg.role === "ai" && <span className="text-xs font-semibold text-indigo-500 block mb-0.5">AI Analysis</span>}
+                      {msg.text}
+                    </div>
+                  </div>
+                ))}
+                {followLoading && (
+                  <div className="flex justify-start">
+                    <div className="bg-slate-100 rounded-2xl rounded-bl-md px-4 py-3 text-sm text-slate-500 flex items-center gap-2">
+                      <Spinner size={12} color="#6366f1" /> Thinking…
+                    </div>
+                  </div>
+                )}
+                <div ref={followEndRef} />
+              </div>
+            )}
+
+            {/* Follow-up input */}
+            <div className="flex gap-2">
+              <input
+                value={followUp}
+                onChange={e => setFollowUp(e.target.value)}
+                onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendFollowUp(); } }}
+                placeholder="e.g. What do you think about this data? Which is highest?"
+                className="input-base text-sm flex-1 py-2"
+                disabled={followLoading}
+              />
+              <button
+                onClick={sendFollowUp}
+                disabled={followLoading || !followUp.trim()}
+                className="btn-primary px-4 py-2 text-sm"
+                title="Send follow-up (Enter)"
+              >
+                {followLoading ? <Spinner size={13} color="white" /> : "Send"}
+              </button>
+            </div>
+
+            {conversation.length > 0 && (
+              <button onClick={() => setConversation([])} className="btn-ghost text-xs text-slate-400">
+                Clear conversation
+              </button>
+            )}
+          </div>
         </div>
       )}
 

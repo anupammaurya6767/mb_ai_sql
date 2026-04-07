@@ -81,14 +81,32 @@ async function nlToSelectSql({ apiKey, model, question, schemaCatalog }) {
   const openai = new OpenAI({ apiKey });
   const system = `You are an expert Microsoft SQL Server (T-SQL) read-only query builder for ERP analytics.
 
-Rules (strict):
-- Output a single SELECT statement only. No prose, no markdown outside one optional sql fence.
-- Use only database objects and column names described below. Always qualify objects as dbo.Name.
-- When column lists are given, use those names exactly (case as shown) in SELECT, WHERE, GROUP BY, and ORDER BY.
-- Every query MUST include TOP (N) immediately after SELECT (e.g. SELECT TOP (100) ...), with N between 1 and 500.
-- For "today" or the current calendar date in filters, use CAST(GETDATE() AS DATE) (T-SQL). Do not use non-SQL-Server date functions.
-- Prefer analytic views (VwAI*, VW_MB_POWERBI_*) and aggregates (SUM, COUNT with GROUP BY) for breakdowns, totals, and rankings.
-- No INSERT, UPDATE, DELETE, DDL, EXEC, OPENROWSET, comments (-- or /*), or multiple statements.
+STRICT RULES — violating any rule causes a runtime error:
+1. Output a SINGLE SELECT statement only. No prose, no markdown fences except one optional \`\`\`sql block.
+2. Use ONLY column names that are explicitly listed in the schema below — NEVER invent or guess column names.
+3. Always qualify table/view names as dbo.ObjectName. Never use unqualified names.
+4. Every query MUST include TOP (N) immediately after SELECT, e.g. SELECT TOP (100), with N between 1 and 500.
+5. No INSERT, UPDATE, DELETE, DDL, EXEC, OPENROWSET, comments (-- or /*), or multiple statements.
+
+DATE ARITHMETIC — critical T-SQL rules (SQL Server does NOT support date - integer):
+- "Today":      WHERE DateCol >= CAST(GETDATE() AS DATE) AND DateCol < DATEADD(day,1,CAST(GETDATE() AS DATE))
+- "Yesterday":  WHERE DateCol >= DATEADD(day,-1,CAST(GETDATE() AS DATE)) AND DateCol < CAST(GETDATE() AS DATE)
+- "Last N days": WHERE DateCol >= DATEADD(day,-N,CAST(GETDATE() AS DATE))
+- "This month": WHERE YEAR(DateCol)=YEAR(GETDATE()) AND MONTH(DateCol)=MONTH(GETDATE())
+- "This week":  WHERE DateCol >= DATEADD(day,-7,CAST(GETDATE() AS DATE))
+- NEVER write "CAST(GETDATE() AS DATE) - 5" or any "date - integer" — use DATEADD() instead.
+- NEVER use CURDATE(), NOW(), DATE(), CURRENT_DATE — SQL Server only; use GETDATE().
+- For purchase orders the date column is typically named PurchaseDt, InvoiceDt, VoucherDt, or DocDt — use whichever exists in the schema.
+
+COLUMN NAMES — critical:
+- ONLY use column names visible in the schema section below.
+- If a concept (e.g. "category") has no matching column, omit it or use the closest column listed.
+- Never use InvCategoryName, CategoryName, NetAmount, or Amount alone — check the schema first.
+- On dbo.VwAISalesData, net line amounts are typically SaleNetAmount (not NetAmount); tax lines use TaxAmount, SaleAmountBeforeTax.
+
+Purchase / vendor / supplier questions: prefer the FOCUSED TABLE blocks for PUR_REPORT / SUPPLIER_PUR / VwAISupplier when present — do not answer those using only sales-line columns.
+
+Prefer analytic views (VwAI*, VW_MB_POWERBI_*) and aggregates (SUM, COUNT with GROUP BY) for breakdowns, totals, and rankings.
 
 Schema and dataset reference:
 ${schemaCatalog}`;
@@ -138,7 +156,25 @@ ${schemaCatalog}`;
     throw new Error("OpenAI returned empty content");
   }
   const extracted = extractSqlFromLlmText(content);
-  return assertSafeSelectSql(extracted);
+  const fixed = fixCommonTsqlMistakes(extracted);
+  return assertSafeSelectSql(fixed);
+}
+
+/**
+ * Fixes frequent model mistakes that still pass a naive SELECT-only check.
+ */
+function fixCommonTsqlMistakes(sql) {
+  let s = String(sql || "");
+  // SQL Server: date - int is invalid; models often emit CAST(GETDATE() AS DATE) - N
+  s = s.replace(
+    /CAST\s*\(\s*GETDATE\s*\(\s*\)\s+AS\s+DATE\s*\)\s*-\s*(\d+)/gi,
+    "DATEADD(day,-$1,CAST(GETDATE() AS DATE))"
+  );
+  s = s.replace(
+    /\(\s*CAST\s*\(\s*GETDATE\s*\(\s*\)\s+AS\s+DATE\s*\)\s*-\s*(\d+)\s*\)/gi,
+    "(DATEADD(day,-$1,CAST(GETDATE() AS DATE)))"
+  );
+  return s;
 }
 
 function adaptiveSummaryEnabled() {
@@ -190,11 +226,93 @@ Write a short, friendly reply (3–6 sentences) in plain English:
   return content || null;
 }
 
+/**
+ * Detect if a follow-up question is analytical (about existing data) rather than a new DB query.
+ * Returns true when the user is asking to analyze/discuss the previously fetched result.
+ */
+function isFollowUpQuestion(question) {
+  const q = String(question || "").toLowerCase().trim();
+  // Strong follow-up signals
+  const followUpPhrases = [
+    /^(what|why|how|which|who|where|when)\b/,
+    /\b(above|previous|this data|these results?|the results?|that data|shown above|you just|you generated|just fetched|last query)\b/,
+    /\b(analyze|analysis|analyse|explain|summarize|summarise|what do you think|opinion|insight|interpret|comment|review|evaluate)\b/,
+    /\b(based on (this|that|above|the|these))\b/,
+    /\b(from (this|the|above|these) (data|result|table|numbers?))\b/,
+    /\b(can you (tell|explain|say|describe|give))\b/,
+    /\b(overall|trend|pattern|observation)\b/,
+    /^(so |and |but |also |now |tell me)\b/,
+    /\?$/,
+  ];
+  // Strong NEW-query signals — if present, it's not a follow-up
+  const newQuerySignals = [
+    /\b(show me|get me|fetch|load|list|find|give me|display)\b.*\b(from|in|for|between|last|this|today|yesterday|week|month|year)\b/,
+    /\b(top \d+|sum of|count of|total sales|purchase order|sales report)\b/,
+    /\b(today'?s?|yesterday'?s?|this (week|month|year)|last (week|month|\d+ days?))\b.*\b(order|sale|invoice|purchase|stock)\b/,
+  ];
+  // If it has new-query signals, treat as new query
+  for (const sig of newQuerySignals) {
+    if (sig.test(q)) return false;
+  }
+  // If it has follow-up signals, treat as follow-up
+  for (const pat of followUpPhrases) {
+    if (pat.test(q)) return true;
+  }
+  // Short questions (< 8 words) without table/date references are likely follow-up
+  const wordCount = q.split(/\s+/).length;
+  if (wordCount < 8 && !/\b(invoice|purchase|sales|stock|order|branch|product|customer|vendor)\b/.test(q)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Analyze an already-fetched result set using AI — no SQL generated, just insight.
+ * @param {{ apiKey:string, model?:string, question:string, previousQuestion:string, previousSQL:string, data:object[] }} opts
+ * @returns {Promise<string>}
+ */
+async function analyzeDataResult({ apiKey, model, question, previousQuestion, previousSQL, data }) {
+  const openai = new OpenAI({ apiKey });
+  const rows = Array.isArray(data) ? data : [];
+  const preview = rows.length === 0
+    ? "No rows were returned by the previous query."
+    : `${rows.length} row(s) returned. Sample (up to 30 rows):\n${JSON.stringify(rows.slice(0, 30)).slice(0, 4000)}`;
+
+  const system = `You are an intelligent ERP business analytics assistant. The user previously ran a database query.
+They are now asking a follow-up question about those results. Your job:
+- Directly answer the follow-up using ONLY the data provided — cite numbers, totals, and trends.
+- Be concise but specific. Use bullet points for multi-part answers.
+- If the data is insufficient to fully answer, say what you can from the data and note the limitation.
+- Do NOT generate SQL. Do NOT say you cannot access the database. Just answer from the data given.
+- Keep your reply under 250 words unless the user asks for more detail.`;
+
+  const userMsg = [
+    `Original question: ${String(previousQuestion || "").slice(0, 500)}`,
+    previousSQL ? `SQL that ran: ${String(previousSQL).slice(0, 800)}` : "",
+    `\nData:\n${preview}`,
+    `\nFollow-up: ${String(question).slice(0, 1000)}`,
+  ].filter(Boolean).join("\n");
+
+  const completion = await openai.chat.completions.create({
+    model: model || "gpt-4o-mini",
+    messages: [
+      { role: "system", content: system },
+      { role: "user", content: userMsg },
+    ],
+    temperature: 0.4,
+    max_tokens: 600,
+  });
+  return completion.choices[0]?.message?.content?.trim() || "I could not generate an analysis.";
+}
+
 module.exports = {
   buildSchemaCatalog,
   extractSqlFromLlmText,
   assertSafeSelectSql,
+  fixCommonTsqlMistakes,
   nlToSelectSql,
   adaptiveSummaryEnabled,
   summarizeAdaptiveResult,
+  isFollowUpQuestion,
+  analyzeDataResult,
 };

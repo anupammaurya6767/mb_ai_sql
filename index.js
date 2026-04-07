@@ -50,7 +50,7 @@ async function ensureAiSchemaContext(pool) {
     return aiSchemaContextCache;
   }
   if (!aiSchemaContextPromise) {
-    const maxTables = parseInt(process.env.AI_SCHEMA_MAX_TABLES || "14", 10);
+    const maxTables = parseInt(process.env.AI_SCHEMA_MAX_TABLES || "18", 10);
     aiSchemaContextPromise = buildSchemaDocFromDb(pool, DATASET_REGISTRY, { maxTables })
       .then((doc) => {
         const trimmed = doc && String(doc).trim();
@@ -66,6 +66,122 @@ async function ensureAiSchemaContext(pool) {
       });
   }
   return aiSchemaContextPromise;
+}
+
+/**
+ * Purchase/vendor questions: prepend live columns for PowerBI/supplier views (they are beyond AI_SCHEMA_MAX_TABLES in the registry order).
+ */
+function inferKeywordTableHints(question) {
+  const q = String(question || "").toLowerCase();
+  if (
+    !/\b(purchase|purchases|purchasing|vendor|vendors|supplier|suppliers|procurement|grn|payable|po\b)\b/.test(
+      q
+    )
+  ) {
+    return [];
+  }
+  return [
+    "dbo.VW_MB_POWERBI_PUR_REPORT",
+    "dbo.VW_MB_POWERBI_SUPPLIER_PUR_REPORT",
+    "dbo.VwAISupplier",
+  ];
+}
+
+/**
+ * @param {import("mssql").ConnectionPool} pool
+ * @param {string} schemaName
+ * @param {string} objectName
+ * @returns {Promise<string|null>}
+ */
+async function fetchFocusedColumnsMarkdown(pool, schemaName, objectName) {
+  const sh = sanitizeIdentifier(schemaName);
+  const tn = sanitizeIdentifier(objectName);
+  if (!sh || !tn) {
+    return null;
+  }
+  try {
+    const colResult = await pool
+      .request()
+      .input("sch", sql.NVarChar(128), sh)
+      .input("obj", sql.NVarChar(128), tn)
+      .query(`
+        SELECT COLUMN_NAME, DATA_TYPE, IS_NULLABLE,
+               CHARACTER_MAXIMUM_LENGTH, NUMERIC_PRECISION, NUMERIC_SCALE
+        FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_SCHEMA = @sch AND TABLE_NAME = @obj
+        ORDER BY ORDINAL_POSITION
+      `);
+    if (!colResult.recordset.length) {
+      return null;
+    }
+    const colLines = colResult.recordset
+      .map((c) => {
+        let dt = c.DATA_TYPE || "unknown";
+        if (c.CHARACTER_MAXIMUM_LENGTH && c.CHARACTER_MAXIMUM_LENGTH > 0) {
+          dt += `(${c.CHARACTER_MAXIMUM_LENGTH === -1 ? "max" : c.CHARACTER_MAXIMUM_LENGTH})`;
+        } else if (c.NUMERIC_PRECISION) {
+          dt += `(${c.NUMERIC_PRECISION}${c.NUMERIC_SCALE ? "," + c.NUMERIC_SCALE : ""})`;
+        }
+        const nullable = String(c.IS_NULLABLE).toUpperCase() === "YES" ? " nullable" : "";
+        return `  - ${c.COLUMN_NAME} (${dt}${nullable})`;
+      })
+      .join("\n");
+    return `FOCUSED TABLE (use columns exactly as listed — prefer this object when the question matches purchase/vendor/supplier):\n[${sh}].[${tn}]\nColumns:\n${colLines}`;
+  } catch (e) {
+    console.warn("[adaptive] focused columns failed:", sh, tn, e.message);
+    return null;
+  }
+}
+
+/**
+ * @param {import("mssql").ConnectionPool} pool
+ * @param {string} schemaContext
+ * @param {string} question
+ * @param {string} [tableHint] e.g. dbo.VwAISalesData from Explorer
+ */
+async function augmentSchemaWithFocusedTables(pool, schemaContext, question, tableHint) {
+  const ordered = [];
+  const push = (full) => {
+    const t = String(full || "").trim();
+    if (t && !ordered.includes(t)) {
+      ordered.push(t);
+    }
+  };
+  if (tableHint) {
+    push(tableHint);
+  }
+  for (const h of inferKeywordTableHints(question)) {
+    push(h);
+  }
+  const blocks = [];
+  const seen = new Set();
+  for (const full of ordered) {
+    if (blocks.length >= 5) {
+      break;
+    }
+    const parts = full.split(".");
+    if (parts.length !== 2) {
+      continue;
+    }
+    const k = `${parts[0]}.${parts[1]}`.toLowerCase();
+    if (seen.has(k)) {
+      continue;
+    }
+    seen.add(k);
+    const sh = sanitizeIdentifier(parts[0].replace(/[\[\]]/g, ""));
+    const tn = sanitizeIdentifier(parts[1].replace(/[\[\]]/g, ""));
+    if (!sh || !tn) {
+      continue;
+    }
+    const block = await fetchFocusedColumnsMarkdown(pool, sh, tn);
+    if (block) {
+      blocks.push(block);
+    }
+  }
+  if (!blocks.length) {
+    return schemaContext;
+  }
+  return `${blocks.join("\n\n---\n\n")}\n\n---\nFull schema catalog:\n${schemaContext}`;
 }
 
 const app = express();
@@ -926,10 +1042,9 @@ app.get("/api/schema/preview/:schemaName/:objectName", rbac.requireFeature("expl
  * POST /api/query/adaptive
  * Body: { question: string, tableHint?: "schema.ObjectName" }
  *
- * Enhanced AI endpoint: if tableHint is supplied the server fetches live
- * column metadata for that object and prepends it to the AI context so the
- * model can answer questions like "SUM of NetAmount", "highest-selling branch",
- * "top 10 customers" against any table — not just the 31 whitelisted ones.
+ * Prepends live column lists for: optional Explorer tableHint; and for
+ * purchase/vendor/supplier-style questions, dbo.VW_MB_POWERBI_PUR_REPORT,
+ * VW_MB_POWERBI_SUPPLIER_PUR_REPORT, VwAISupplier (so SQL uses real purchase columns, not sales-line guesses).
  */
 app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
   const apiKey = process.env.OPENAI_API_KEY;
@@ -958,50 +1073,9 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
     return res.status(503).json({ error: "db_unavailable", message: String(err.message) });
   }
 
-  // Start with cached schema catalog
+  // Cached schema + Explorer table hint + keyword-based purchase/vendor view columns
   let schemaContext = await ensureAiSchemaContext(pool);
-
-  // If a specific table is hinted, load its live columns and put them at top of context
-  if (tableHint) {
-    const parts = tableHint.split(".");
-    if (parts.length === 2) {
-      const sh = sanitizeIdentifier(parts[0].replace(/[\[\]]/g, ""));
-      const tn = sanitizeIdentifier(parts[1].replace(/[\[\]]/g, ""));
-      if (sh && tn) {
-        try {
-          const colResult = await pool
-            .request()
-            .input("sch", sql.NVarChar(128), sh)
-            .input("obj", sql.NVarChar(128), tn)
-            .query(`
-              SELECT COLUMN_NAME, DATA_TYPE, IS_NULLABLE,
-                     CHARACTER_MAXIMUM_LENGTH, NUMERIC_PRECISION, NUMERIC_SCALE
-              FROM INFORMATION_SCHEMA.COLUMNS
-              WHERE TABLE_SCHEMA = @sch AND TABLE_NAME = @obj
-              ORDER BY ORDINAL_POSITION
-            `);
-          if (colResult.recordset.length > 0) {
-            const colLines = colResult.recordset
-              .map((c) => {
-                let dt = c.DATA_TYPE || "unknown";
-                if (c.CHARACTER_MAXIMUM_LENGTH && c.CHARACTER_MAXIMUM_LENGTH > 0)
-                  dt += `(${c.CHARACTER_MAXIMUM_LENGTH === -1 ? "max" : c.CHARACTER_MAXIMUM_LENGTH})`;
-                else if (c.NUMERIC_PRECISION)
-                  dt += `(${c.NUMERIC_PRECISION}${c.NUMERIC_SCALE ? "," + c.NUMERIC_SCALE : ""})`;
-                const nullable = String(c.IS_NULLABLE).toUpperCase() === "YES" ? " nullable" : "";
-                return `  - ${c.COLUMN_NAME} (${dt}${nullable})`;
-              })
-              .join("\n");
-            schemaContext =
-              `FOCUSED TABLE (user is exploring this — use these column names exactly):\n[${sh}].[${tn}]\nColumns:\n${colLines}\n\n---\nFull schema catalog:\n` +
-              schemaContext;
-          }
-        } catch (e) {
-          console.warn("[adaptive] column-hint fetch failed:", e.message);
-        }
-      }
-    }
-  }
+  schemaContext = await augmentSchemaWithFocusedTables(pool, schemaContext, question, tableHint);
 
   let sqlText;
   try {
@@ -1029,9 +1103,51 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
     return res.status(500).json({ error: "ai_generation_failed", message: String(err.message) });
   }
 
+  // Helper: errors the AI can fix if given feedback
+  function isRetryableSqlError(msg) {
+    return /invalid column name|operand type clash|conversion failed|is incompatible with|cannot convert|ambiguous column name/i.test(String(msg));
+  }
+
+  // Run the SQL; if it fails with a retryable error, ask AI to fix it and try once more
+  async function runWithAutoRetry(firstSql) {
+    try {
+      const r = await pool.request().query(firstSql);
+      return { sql: firstSql, recordset: r.recordset, retried: false };
+    } catch (firstErr) {
+      const msg = String(firstErr.message || firstErr);
+      if (!isRetryableSqlError(msg)) throw firstErr;
+
+      console.warn("[adaptive] SQL error – auto-retrying with error context:", msg.slice(0, 200));
+      const retryQuestion =
+        `[Previous SQL failed: ${msg.slice(0, 300)}]\nFix the SQL and try again. Original question: ${question}`;
+
+      let retrySql;
+      try {
+        retrySql = await nlToSelectSql({
+          apiKey: String(apiKey).trim(),
+          model,
+          question: retryQuestion,
+          schemaCatalog: schemaContext,
+        });
+      } catch (_) {
+        throw firstErr; // regeneration failed → surface the original SQL error
+      }
+
+      try {
+        const r2 = await pool.request().query(retrySql);
+        return { sql: retrySql, recordset: r2.recordset, retried: true, originalSql: firstSql };
+      } catch (retryErr) {
+        const combined = new Error(`[Auto-retry also failed] ${retryErr.message}\n(Original: ${msg})`);
+        combined.originalSql = firstSql;
+        combined.retrySql = retrySql;
+        throw combined;
+      }
+    }
+  }
+
   try {
-    const result = await pool.request().query(sqlText);
-    const data = rowsForJson(result.recordset);
+    const { sql: finalSql, recordset, retried, originalSql } = await runWithAutoRetry(sqlText);
+    const data = rowsForJson(recordset);
     let summary = null;
     if (adaptiveSummaryEnabled()) {
       try {
@@ -1039,7 +1155,7 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
           apiKey: String(apiKey).trim(),
           model,
           question,
-          sqlText,
+          sqlText: finalSql,
           rowCount: data.length,
           sampleRows: data,
         });
@@ -1048,15 +1164,21 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
       }
     }
     res.json({
-      sql: sqlText,
+      sql: finalSql,
       rowCount: data.length,
       data,
       tableHint: tableHint || null,
       summary,
+      ...(retried ? { retried: true, originalSql } : {}),
     });
   } catch (err) {
     console.error("[adaptive] execution failed:", err);
-    res.status(500).json({ error: "query_failed", message: String(err.message), sql: sqlText });
+    res.status(500).json({
+      error: "query_failed",
+      message: String(err.message),
+      sql: err.retrySql || sqlText,
+      ...(err.originalSql ? { originalSql: err.originalSql } : {}),
+    });
   }
 });
 
@@ -1158,3 +1280,4 @@ server.on("error", (err) => {
     }
   });
 })();
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          
