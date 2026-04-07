@@ -83,17 +83,18 @@ function getApiKey()  { return String(localStorage.getItem("erp_api_key") || "")
 
 const CHART_COLORS = ['#6366f1','#10b981','#f59e0b','#ef4444','#8b5cf6','#06b6d4','#f97316','#84cc16','#ec4899','#14b8a6'];
 
+/** hint = optional dbo.Table — sent as tableHint so AI gets live columns for the right view */
 const AI_SUGGESTIONS = [
-  "Top 10 products by total sales amount",
-  "Sum of net sales grouped by branch",
-  "Highest revenue salesperson this month",
-  "Today's sales transactions",
-  "Low stock items — quantity less than 10",
-  "Top 20 customers by purchase value",
-  "Monthly sales trend — last 6 months",
-  "Branches with zero sales this week",
-  "Purchase report — top 10 vendors",
-  "Average order value by branch",
+  { q: "Top 10 products by total sales amount", hint: "dbo.VwAISalesData" },
+  { q: "Sum of net sales grouped by branch", hint: "dbo.VwAISalesData" },
+  { q: "Highest revenue salesperson this month", hint: "dbo.VwAISalesData" },
+  { q: "Today's sales transactions", hint: "dbo.VwAISalesData" },
+  { q: "Low stock items — quantity less than 10", hint: "dbo.VwAIStockData" },
+  { q: "Top 20 customers by purchase value", hint: "dbo.VwAISalesData" },
+  { q: "Monthly sales trend — last 6 months", hint: "dbo.VwAISalesData" },
+  { q: "Branches with zero sales in the last 7 days", hint: "dbo.VwAIBranch" },
+  { q: "Purchase report — top 10 vendors", hint: "dbo.VW_MB_POWERBI_PUR_REPORT" },
+  { q: "Average order value by branch", hint: "dbo.VwAISalesData" },
 ];
 
 const ROLE_COLORS = {
@@ -1142,14 +1143,15 @@ function AIQueryPanel({ auth, initialContext }) {
     localStorage.setItem("erp_ai_history", JSON.stringify(h));
   }
 
-  // Run a brand-new SQL query
-  async function run(q) {
+  // Run a brand-new SQL query (optional tableHintOverride from suggestion chips)
+  async function run(q, tableHintOverride) {
     q = (q || question).trim();
     if (!q) { setError("Enter a question first."); return; }
     setLoading(true); setError(""); setResult(null); setConversation([]);
     try {
       const body = { question: q };
-      if (context?.table) body.tableHint = context.table;
+      const th = tableHintOverride || context?.table;
+      if (th) body.tableHint = th;
       if (totals) body.includeTotals = true;
       const data = await apiFetch("/api/query/adaptive", { method: "POST", token: auth.token, body });
       setResult({ ...data, _question: q });   // store originating question alongside result
@@ -1334,9 +1336,14 @@ function AIQueryPanel({ auth, initialContext }) {
       <div>
         <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2.5">💡 Suggestions</p>
         <div className="flex flex-wrap gap-2">
-          {AI_SUGGESTIONS.map(s => (
-            <button key={s} onClick={() => { setQuestion(s); run(s); }} className="chip">{s.length > 50 ? s.slice(0, 47) + "…" : s}</button>
-          ))}
+          {AI_SUGGESTIONS.map(s => {
+            const text = s.q || s;
+            return (
+              <button key={text} type="button" onClick={() => { setQuestion(text); run(text, s.hint); }} className="chip">
+                {text.length > 50 ? text.slice(0, 47) + "…" : text}
+              </button>
+            );
+          })}
         </div>
       </div>
 

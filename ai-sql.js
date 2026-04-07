@@ -88,21 +88,23 @@ STRICT RULES — violating any rule causes a runtime error:
 4. Every query MUST include TOP (N) immediately after SELECT, e.g. SELECT TOP (100), with N between 1 and 500.
 5. No INSERT, UPDATE, DELETE, DDL, EXEC, OPENROWSET, comments (-- or /*), or multiple statements.
 
-DATE ARITHMETIC — critical T-SQL rules (SQL Server does NOT support date - integer):
+DATE ARITHMETIC — critical T-SQL rules:
+- NEVER subtract an integer from a date with "-" (e.g. CAST(GETDATE() AS DATE) - 5 is INVALID). Always use DATEADD(day, -5, CAST(GETDATE() AS DATE)).
+- NEVER mix date with int using + or - except inside DATEADD. If you see "Operand type clash: date is incompatible with int", rewrite using DATEADD.
 - "Today":      WHERE DateCol >= CAST(GETDATE() AS DATE) AND DateCol < DATEADD(day,1,CAST(GETDATE() AS DATE))
 - "Yesterday":  WHERE DateCol >= DATEADD(day,-1,CAST(GETDATE() AS DATE)) AND DateCol < CAST(GETDATE() AS DATE)
 - "Last N days": WHERE DateCol >= DATEADD(day,-N,CAST(GETDATE() AS DATE))
+- "This week" / "last 7 days": WHERE DateCol >= DATEADD(day,-7,CAST(GETDATE() AS DATE)) (unless the schema has a fiscal week column)
+- Do NOT use CAST(GETDATE() AS DATE) - DATEPART(WEEKDAY, GETDATE()) + 1 for week boundaries — use DATEADD(day,-7,...) instead.
 - "This month": WHERE YEAR(DateCol)=YEAR(GETDATE()) AND MONTH(DateCol)=MONTH(GETDATE())
-- "This week":  WHERE DateCol >= DATEADD(day,-7,CAST(GETDATE() AS DATE))
-- NEVER write "CAST(GETDATE() AS DATE) - 5" or any "date - integer" — use DATEADD() instead.
 - NEVER use CURDATE(), NOW(), DATE(), CURRENT_DATE — SQL Server only; use GETDATE().
-- For purchase orders the date column is typically named PurchaseDt, InvoiceDt, VoucherDt, or DocDt — use whichever exists in the schema.
+- For purchase views use PurchaseDt, DocDt, or columns listed in the FOCUSED block.
 
 COLUMN NAMES — critical:
 - ONLY use column names visible in the schema section below.
 - If a concept (e.g. "category") has no matching column, omit it or use the closest column listed.
-- Never use InvCategoryName, CategoryName, NetAmount, or Amount alone — check the schema first.
-- On dbo.VwAISalesData, net line amounts are typically SaleNetAmount (not NetAmount); tax lines use TaxAmount, SaleAmountBeforeTax.
+- NEVER invent NetAmount — it is usually NOT a column. On dbo.VwAISalesData use SaleNetAmount when listed. On purchase PowerBI views, use the amount/value column from that view's list (e.g. names containing Amount, Value, NetAmt, Cost).
+- Never use InvCategoryName or CategoryName unless listed.
 
 Purchase / vendor / supplier questions: prefer the FOCUSED TABLE blocks for PUR_REPORT / SUPPLIER_PUR / VwAISupplier when present — do not answer those using only sales-line columns.
 
@@ -173,6 +175,11 @@ function fixCommonTsqlMistakes(sql) {
   s = s.replace(
     /\(\s*CAST\s*\(\s*GETDATE\s*\(\s*\)\s+AS\s+DATE\s*\)\s*-\s*(\d+)\s*\)/gi,
     "(DATEADD(day,-$1,CAST(GETDATE() AS DATE)))"
+  );
+  // Week-boundary hacks that cause date/int clashes — approximate as last 7 calendar days
+  s = s.replace(
+    /CAST\s*\(\s*GETDATE\s*\(\s*\)\s+AS\s+DATE\s*\)\s*-\s*DATEPART\s*\(\s*WEEKDAY\s*,\s*GETDATE\s*\(\s*\)\s*\)\s*\+\s*\d+/gi,
+    "DATEADD(day,-7,CAST(GETDATE() AS DATE))"
   );
   return s;
 }

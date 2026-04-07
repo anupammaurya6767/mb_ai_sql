@@ -73,18 +73,34 @@ async function ensureAiSchemaContext(pool) {
  */
 function inferKeywordTableHints(question) {
   const q = String(question || "").toLowerCase();
+  const out = [];
+  const add = (t) => {
+    if (t && !out.includes(t)) {
+      out.push(t);
+    }
+  };
   if (
-    !/\b(purchase|purchases|purchasing|vendor|vendors|supplier|suppliers|procurement|grn|payable|po\b)\b/.test(
-      q
-    )
+    /\b(purchase|purchases|purchasing|vendor|vendors|supplier|suppliers|procurement|grn|payable|po\b)\b/.test(q)
   ) {
-    return [];
+    add("dbo.VW_MB_POWERBI_PUR_REPORT");
+    add("dbo.VW_MB_POWERBI_SUPPLIER_PUR_REPORT");
+    add("dbo.VwAISupplier");
   }
-  return [
-    "dbo.VW_MB_POWERBI_PUR_REPORT",
-    "dbo.VW_MB_POWERBI_SUPPLIER_PUR_REPORT",
-    "dbo.VwAISupplier",
-  ];
+  if (
+    /\b(branch|branches)\b/.test(q) &&
+    /\b(zero|no sales|without sales|didn'?t sell|this week|last\s*7|last seven)\b/.test(q)
+  ) {
+    add("dbo.VwAIBranch");
+    add("dbo.VwAISalesData");
+  }
+  if (/\b(salesperson|sales person|sales rep)\b/.test(q) && /\b(revenue|sales|highest|top)\b/.test(q)) {
+    add("dbo.VwAISalesData");
+    add("dbo.VwAISalesPerson");
+  }
+  if (/\b(stock|inventory|quantity|reorder)\b/.test(q) && /\b(low|less than|minimum)\b/.test(q)) {
+    add("dbo.VwAIStockData");
+  }
+  return out;
 }
 
 /**
@@ -126,7 +142,7 @@ async function fetchFocusedColumnsMarkdown(pool, schemaName, objectName) {
         return `  - ${c.COLUMN_NAME} (${dt}${nullable})`;
       })
       .join("\n");
-    return `FOCUSED TABLE (use columns exactly as listed — prefer this object when the question matches purchase/vendor/supplier):\n[${sh}].[${tn}]\nColumns:\n${colLines}`;
+    return `FOCUSED TABLE (use columns exactly as listed):\n[${sh}].[${tn}]\nColumns:\n${colLines}\n\nIMPORTANT: For SUM/aggregates, pick numeric columns from the list above only. Never use the name NetAmount unless it appears in the list. Prefer names containing Amount, Value, Amt, Cost, Qty, or Net as listed.`;
   } catch (e) {
     console.warn("[adaptive] focused columns failed:", sh, tn, e.message);
     return null;
@@ -1108,41 +1124,61 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
     return /invalid column name|operand type clash|conversion failed|is incompatible with|cannot convert|ambiguous column name/i.test(String(msg));
   }
 
-  // Run the SQL; if it fails with a retryable error, ask AI to fix it and try once more
+  // Run SQL; on retryable errors, regenerate SQL (up to 3 executions: initial + 2 retries)
   async function runWithAutoRetry(firstSql) {
-    try {
-      const r = await pool.request().query(firstSql);
-      return { sql: firstSql, recordset: r.recordset, retried: false };
-    } catch (firstErr) {
-      const msg = String(firstErr.message || firstErr);
-      if (!isRetryableSqlError(msg)) throw firstErr;
-
-      console.warn("[adaptive] SQL error – auto-retrying with error context:", msg.slice(0, 200));
-      const retryQuestion =
-        `[Previous SQL failed: ${msg.slice(0, 300)}]\nFix the SQL and try again. Original question: ${question}`;
-
-      let retrySql;
+    let sqlAttempt = firstSql;
+    let lastMsg = "";
+    for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        retrySql = await nlToSelectSql({
-          apiKey: String(apiKey).trim(),
-          model,
-          question: retryQuestion,
-          schemaCatalog: schemaContext,
-        });
-      } catch (_) {
-        throw firstErr; // regeneration failed → surface the original SQL error
-      }
-
-      try {
-        const r2 = await pool.request().query(retrySql);
-        return { sql: retrySql, recordset: r2.recordset, retried: true, originalSql: firstSql };
-      } catch (retryErr) {
-        const combined = new Error(`[Auto-retry also failed] ${retryErr.message}\n(Original: ${msg})`);
-        combined.originalSql = firstSql;
-        combined.retrySql = retrySql;
-        throw combined;
+        const r = await pool.request().query(sqlAttempt);
+        return {
+          sql: sqlAttempt,
+          recordset: r.recordset,
+          retried: attempt > 0,
+          originalSql: attempt > 0 ? firstSql : undefined,
+        };
+      } catch (err) {
+        lastMsg = String(err.message || err);
+        const retryable = isRetryableSqlError(lastMsg);
+        if (!retryable) {
+          const e = attempt > 0
+            ? Object.assign(
+                new Error(`[SQL failed after ${attempt + 1} attempt(s)] ${lastMsg}`),
+                { originalSql: firstSql, retrySql: sqlAttempt }
+              )
+            : err;
+          throw e;
+        }
+        if (attempt >= 2) {
+          const combined = new Error(
+            `[SQL failed after 3 attempt(s)] ${lastMsg}\n(First SQL: ${String(firstSql).slice(0, 200)}…)`
+          );
+          combined.originalSql = firstSql;
+          combined.retrySql = sqlAttempt;
+          throw combined;
+        }
+        console.warn("[adaptive] SQL error – auto-retry", attempt + 1, lastMsg.slice(0, 180));
+        const retryQuestion =
+          `[SQL failed: ${lastMsg.slice(0, 450)}]\n` +
+          `Regenerate ONE SELECT only. Rules: use ONLY column names from the FOCUSED TABLE / schema lists. ` +
+          `Never use NetAmount unless listed. For dates use DATEADD(day,N,CAST(GETDATE() AS DATE)) — never subtract integers from dates with "-". ` +
+          `For "this week" use InvoiceDt >= DATEADD(day,-7,CAST(GETDATE() AS DATE)) unless the schema shows a better date column. ` +
+          `Original question: ${question}`;
+        try {
+          sqlAttempt = await nlToSelectSql({
+            apiKey: String(apiKey).trim(),
+            model,
+            question: retryQuestion,
+            schemaCatalog: schemaContext,
+          });
+        } catch (genErr) {
+          const combined = new Error(`${lastMsg}\n(Regeneration failed: ${String(genErr.message || genErr)})`);
+          combined.originalSql = firstSql;
+          throw combined;
+        }
       }
     }
+    throw new Error(lastMsg || "query failed");
   }
 
   try {
