@@ -1673,22 +1673,22 @@ function DataPanel({ auth }) {
             </select>
           </div>
           <div>
-            <label className=”block text-xs font-semibold text-slate-500 mb-1.5”>Rows</label>
-            <select value={limit} onChange={e => setLimit(e.target.value)} className=”input-base”>
-              <option value=”100”>100</option>
-              <option value=”500”>500 (default)</option>
-              <option value=”1000”>1,000</option>
-              <option value=”2000”>2,000</option>
-              <option value=”5000”>5,000</option>
-              <option value=”all”>All rows ⚠️</option>
+            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Rows</label>
+            <select value={limit} onChange={e => setLimit(e.target.value)} className="input-base">
+              <option value="100">100</option>
+              <option value="500">500 (default)</option>
+              <option value="1000">1,000</option>
+              <option value="2000">2,000</option>
+              <option value="5000">5,000</option>
+              <option value="all">All rows ⚠️</option>
             </select>
-            {limit === “all” && (
-              <p className=”text-[11px] text-amber-600 mt-1 font-medium”>
+            {limit === "all" && (
+              <p className="text-[11px] text-amber-600 mt-1 font-medium">
                 ⚠️ Loads every row — may be slow for large datasets. Server hard cap still applies.
               </p>
             )}
-            {parseInt(limit) >= 2000 && limit !== “all” && (
-              <p className=”text-[11px] text-slate-400 mt-1”>Large load — may take a moment.</p>
+            {parseInt(limit) >= 2000 && limit !== "all" && (
+              <p className="text-[11px] text-slate-400 mt-1">Large load — may take a moment.</p>
             )}
           </div>
         </div>
