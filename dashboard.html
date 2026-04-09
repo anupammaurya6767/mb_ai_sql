@@ -341,6 +341,10 @@ function BarChart({ rows, labelCol, valueCols, title }) {
 /* ── Horizontal bar chart (best for many items / long labels) ── */
 function HBarChart({ rows, labelCol, valueCols, title }) {
   const [tip, setTip] = useState(null);
+  const [hidden, setHidden] = useState({});
+  const toggleSeries = (k) => setHidden(h => ({ ...h, [k]: !h[k] }));
+  const visibleCols = valueCols.filter(k => !hidden[k]);
+
   const ROW_H   = 38;
   const PAD     = { top: 16, right: 80, bottom: 36, left: 160 };
   const W       = 640;
@@ -348,11 +352,11 @@ function HBarChart({ rows, labelCol, valueCols, title }) {
   const H       = iH + PAD.top + PAD.bottom;
   const iW      = W - PAD.left - PAD.right;
 
-  const allVals = rows.flatMap(r => valueCols.map(k => parseFloat(r[k]) || 0));
+  const allVals = rows.flatMap(r => visibleCols.map(k => parseFloat(r[k]) || 0));
   const xMax    = Math.max(...allVals, 1) * 1.12;
   const xTicks  = 5;
-  const barsN   = valueCols.length;
-  const barH    = Math.max(8, Math.min(24, (ROW_H - 10) / barsN));
+  const barsN   = visibleCols.length;
+  const barH    = Math.max(8, Math.min(24, barsN > 0 ? (ROW_H - 10) / barsN : ROW_H - 10));
 
   return (
     <div className="fade-in">
@@ -394,11 +398,11 @@ function HBarChart({ rows, labelCol, valueCols, title }) {
                 <rect x={PAD.left} y={rowY} width={iW} height={ROW_H} fill="#f9fafb" rx={0}/>
               )}
 
-              {valueCols.map((k, vi) => {
+              {visibleCols.map((k, vi) => {
                 const val      = parseFloat(r[k]) || 0;
                 const barWidth = Math.max(2, (val / xMax) * iW);
                 const barY     = groupY + vi * (barH + 3);
-                const color    = CHART_COLORS[vi % CHART_COLORS.length];
+                const color    = CHART_COLORS[valueCols.indexOf(k) % CHART_COLORS.length];
                 const isHov    = tip && tip.ri === ri && tip.vi === vi;
                 return (
                   <g key={vi}>
@@ -447,15 +451,37 @@ function HBarChart({ rows, labelCol, valueCols, title }) {
         })()}
       </svg>
 
-      {barsN > 1 && (
-        <div className="flex flex-wrap gap-3 mt-3 justify-center">
-          {valueCols.map((k, i) => (
-            <div key={k} className="flex items-center gap-1.5">
-              <div style={{width:10,height:10,backgroundColor:CHART_COLORS[i],borderRadius:3}}/>
-              <span className="text-xs text-slate-500">{k}</span>
-            </div>
-          ))}
+      {/* Clickable legend — click to show/hide each series */}
+      {valueCols.length > 0 && (
+        <div className="flex flex-wrap gap-2 mt-3 justify-center">
+          {valueCols.map((k, i) => {
+            const isHidden = !!hidden[k];
+            return (
+              <button key={k} onClick={() => toggleSeries(k)}
+                title={isHidden ? "Click to show" : "Click to hide"}
+                style={{
+                  display:'flex', alignItems:'center', gap:6, padding:'4px 10px',
+                  borderRadius:20, border:`1.5px solid ${isHidden ? '#e2e8f0' : CHART_COLORS[i]}`,
+                  background: isHidden ? '#f8fafc' : `${CHART_COLORS[i]}18`,
+                  cursor:'pointer', transition:'all 0.13s'
+                }}>
+                <div style={{
+                  width:10, height:10, borderRadius:3,
+                  backgroundColor: isHidden ? '#cbd5e1' : CHART_COLORS[i],
+                  transition:'background 0.13s'
+                }}/>
+                <span style={{
+                  fontSize:11, fontWeight:600,
+                  color: isHidden ? '#94a3b8' : '#475569',
+                  textDecoration: isHidden ? 'line-through' : 'none'
+                }}>{k}</span>
+              </button>
+            );
+          })}
         </div>
+      )}
+      {valueCols.length > 1 && (
+        <p className="text-[10px] text-slate-400 text-center mt-1">Click legend to show/hide series</p>
       )}
     </div>
   );
@@ -464,6 +490,10 @@ function HBarChart({ rows, labelCol, valueCols, title }) {
 /* ── Vertical bar chart (best for ≤5 short-label items) ── */
 function VBarChart({ rows, labelCol, valueCols, title }) {
   const [tip, setTip] = useState(null);
+  const [hidden, setHidden] = useState({});
+  const toggleSeries = (k) => setHidden(h => ({ ...h, [k]: !h[k] }));
+  const visibleCols = valueCols.filter(k => !hidden[k]);
+
   const W   = 560, H = 280;
   const PAD = { top: 20, right: 20, bottom: 52, left: 60 };
   const iW  = W - PAD.left - PAD.right;
@@ -471,14 +501,14 @@ function VBarChart({ rows, labelCol, valueCols, title }) {
 
   const data = rows.map(r => ({
     label: String(r[labelCol] ?? ''),
-    vals:  valueCols.map(k => parseFloat(r[k]) || 0),
+    vals:  visibleCols.map(k => parseFloat(r[k]) || 0),
   }));
 
   const yMax    = Math.max(...data.flatMap(d => d.vals), 1) * 1.14;
   const yTicks  = 5;
   const groupW  = iW / data.length;
-  const barsN   = valueCols.length;
-  const barW    = Math.max(12, (groupW * 0.7) / barsN);
+  const barsN   = visibleCols.length;
+  const barW    = Math.max(12, (groupW * 0.7) / Math.max(barsN, 1));
   const barGap  = 3;
 
   return (
@@ -506,16 +536,17 @@ function VBarChart({ rows, labelCol, valueCols, title }) {
           const cx = PAD.left + gi * groupW + groupW / 2;
           const totalBarsW = barsN * barW + (barsN - 1) * barGap;
           return d.vals.map((val, vi) => {
+            const origIdx = valueCols.indexOf(visibleCols[vi]);
             const x     = cx - totalBarsW / 2 + vi * (barW + barGap);
             const bh    = Math.max(2, (val / yMax) * iH);
             const y     = PAD.top + iH - bh;
-            const color = CHART_COLORS[vi % CHART_COLORS.length];
+            const color = CHART_COLORS[origIdx % CHART_COLORS.length];
             return (
               <rect key={`${gi}-${vi}`}
                 x={x} y={y} width={barW} height={bh} fill={color} rx={4}
                 className="chart-bar"
                 style={{opacity: tip && tip.gi === gi && tip.vi === vi ? 1 : 0.85}}
-                onMouseEnter={() => setTip({ gi, vi, x: x + barW / 2, y, label: d.label, key: valueCols[vi], val })}
+                onMouseEnter={() => setTip({ gi, vi, x: x + barW / 2, y, label: d.label, key: visibleCols[vi], val })}
                 onMouseLeave={() => setTip(null)}
               />
             );
@@ -547,15 +578,37 @@ function VBarChart({ rows, labelCol, valueCols, title }) {
         })()}
       </svg>
 
-      {barsN > 1 && (
-        <div className="flex flex-wrap gap-3 mt-3 justify-center">
-          {valueCols.map((k, i) => (
-            <div key={k} className="flex items-center gap-1.5">
-              <div style={{width:10,height:10,backgroundColor:CHART_COLORS[i],borderRadius:3}}/>
-              <span className="text-xs text-slate-500">{k}</span>
-            </div>
-          ))}
+      {/* Clickable legend — click to show/hide each series */}
+      {valueCols.length > 0 && (
+        <div className="flex flex-wrap gap-2 mt-3 justify-center">
+          {valueCols.map((k, i) => {
+            const isHidden = !!hidden[k];
+            return (
+              <button key={k} onClick={() => toggleSeries(k)}
+                title={isHidden ? "Click to show" : "Click to hide"}
+                style={{
+                  display:'flex', alignItems:'center', gap:6, padding:'4px 10px',
+                  borderRadius:20, border:`1.5px solid ${isHidden ? '#e2e8f0' : CHART_COLORS[i]}`,
+                  background: isHidden ? '#f8fafc' : `${CHART_COLORS[i]}18`,
+                  cursor:'pointer', transition:'all 0.13s'
+                }}>
+                <div style={{
+                  width:10, height:10, borderRadius:3,
+                  backgroundColor: isHidden ? '#cbd5e1' : CHART_COLORS[i],
+                  transition:'background 0.13s'
+                }}/>
+                <span style={{
+                  fontSize:11, fontWeight:600,
+                  color: isHidden ? '#94a3b8' : '#475569',
+                  textDecoration: isHidden ? 'line-through' : 'none'
+                }}>{k}</span>
+              </button>
+            );
+          })}
         </div>
+      )}
+      {valueCols.length > 1 && (
+        <p className="text-[10px] text-slate-400 text-center mt-1">Click legend to show/hide series</p>
       )}
     </div>
   );
@@ -806,17 +859,20 @@ function Alert({ type = "error", msg, onClose }) {
 }
 
 function DataTable({ rows, maxHeight = "400px" }) {
+  const [expanded, setExpanded] = useState(false);
   if (!rows || !rows.length) return <p className="text-slate-400 text-sm py-6 text-center">No rows returned.</p>;
   const headers = Object.keys(rows[0]);
+  const effectiveMaxHeight = expanded ? "none" : maxHeight;
   return (
-    <div className="overflow-auto rounded-xl border border-slate-200" style={{ maxHeight }}>
-      <table className="data-table">
-        <thead>
-          <tr>{headers.map(h => <th key={h}>{h}</th>)}</tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={i}>
+    <div>
+      <div className="overflow-auto rounded-xl border border-slate-200" style={{ maxHeight: effectiveMaxHeight }}>
+        <table className="data-table">
+          <thead>
+            <tr>{headers.map(h => <th key={h}>{h}</th>)}</tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i}>
               {headers.map(h => (
                 <td key={h} title={String(r[h] ?? "")}>
                   {r[h] === null || r[h] === undefined
@@ -836,6 +892,18 @@ function DataTable({ rows, maxHeight = "400px" }) {
           ))}
         </tbody>
       </table>
+    </div>
+    {rows.length > 10 && (
+      <button
+        onClick={() => setExpanded(e => !e)}
+        className="btn-ghost text-xs w-full mt-1.5 justify-center"
+        style={{display:'flex',alignItems:'center',gap:4}}
+      >
+        {expanded
+          ? <><span>▲</span> Collapse table</>
+          : <><span>▼</span> Show all {rows.length} rows (expand)</>}
+      </button>
+    )}
     </div>
   );
 }
@@ -872,7 +940,7 @@ function CopyBtn({ text }) {
   return <button onClick={copy} className="btn-ghost text-xs px-3 py-1.5">{copied ? "✓ Copied" : "Copy"}</button>;
 }
 
-function DriveSaveBtn({ buildBlob, filename, mimeType, folderId }) {
+function DriveSaveBtn({ buildBlob, filename, mimeType, folderId, label }) {
   const [saving, setSaving] = useState(false);
   const save = async () => {
     if (saving) return;
@@ -880,16 +948,44 @@ function DriveSaveBtn({ buildBlob, filename, mimeType, folderId }) {
     try {
       const blob = await buildBlob();
       const out = await uploadBlobToDrive({ blob, filename, mimeType, folderId });
-      alert(`Saved to Google Drive: ${out.name || filename}`);
+      alert(`✅ Saved to Google Drive: ${out.name || filename}`);
     } catch (e) {
-      alert(String(e.message || e));
+      alert("❌ Drive error: " + String(e.message || e));
     } finally {
       setSaving(false);
     }
   };
   return (
-    <button onClick={save} disabled={saving} className="btn-ghost text-xs px-3 py-1.5">
-      {saving ? "Saving…" : "☁ Drive"}
+    <button onClick={save} disabled={saving} className="btn-ghost text-xs px-3 py-1.5" title="Save to Google Drive">
+      {saving ? "Saving…" : (label || "☁ Drive CSV")}
+    </button>
+  );
+}
+
+function DriveXLSXBtn({ rows, filename = "export.xlsx", sheetName = "Data", folderId }) {
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    if (saving || !rows?.length) return;
+    setSaving(true);
+    try {
+      const XLSX = window.XLSX;
+      if (!XLSX) throw new Error("Excel library not loaded");
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, String(sheetName || "Data").slice(0, 31));
+      const wbout = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+      const blob = new Blob([wbout], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const out = await uploadBlobToDrive({ blob, filename, mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", folderId });
+      alert(`✅ Saved to Google Drive: ${out.name || filename}`);
+    } catch (e) {
+      alert("❌ Drive error: " + String(e.message || e));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <button onClick={save} disabled={saving || !rows?.length} className="btn-ghost text-xs px-3 py-1.5" title="Save Excel to Google Drive">
+      {saving ? "Saving…" : "☁ Drive Excel"}
     </button>
   );
 }
@@ -1398,10 +1494,11 @@ function AIQueryPanel({ auth, initialContext }) {
           {/* Data table */}
           {result.data && (
             <div>
-              <div className="flex items-center justify-between mb-2.5">
+              <div className="flex items-center justify-between mb-2.5 flex-wrap gap-2">
                 <p className="text-xs font-semibold text-slate-500">{result.rowCount ?? result.data.length} row(s) returned</p>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <DriveSaveBtn
+                    label="☁ Drive CSV"
                     filename="ai_result.csv"
                     mimeType="text/csv"
                     buildBlob={() => {
@@ -1415,6 +1512,7 @@ function AIQueryPanel({ auth, initialContext }) {
                       return new Blob([lines.join("\n")], { type: "text/csv" });
                     }}
                   />
+                  <DriveXLSXBtn rows={result.data} filename="ai_result.xlsx" sheetName="AI Result" />
                   <ExportXLSX rows={result.data} filename="ai_result.xlsx" sheetName="AI Result" />
                   <ExportCSV rows={result.data} filename="ai_result.csv" />
                 </div>
@@ -1575,15 +1673,22 @@ function DataPanel({ auth }) {
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Rows</label>
-            <select value={limit} onChange={e => setLimit(e.target.value)} className="input-base">
-              <option value="500">500 (default)</option>
-              <option value="all">All</option>
+            <label className=”block text-xs font-semibold text-slate-500 mb-1.5”>Rows</label>
+            <select value={limit} onChange={e => setLimit(e.target.value)} className=”input-base”>
+              <option value=”100”>100</option>
+              <option value=”500”>500 (default)</option>
+              <option value=”1000”>1,000</option>
+              <option value=”2000”>2,000</option>
+              <option value=”5000”>5,000</option>
+              <option value=”all”>All rows ⚠️</option>
             </select>
-            {limit === "all" && (
-              <p className="text-[11px] text-slate-400 mt-1">
-                “All” will load everything the server allows (server hard cap applies).
+            {limit === “all” && (
+              <p className=”text-[11px] text-amber-600 mt-1 font-medium”>
+                ⚠️ Loads every row — may be slow for large datasets. Server hard cap still applies.
               </p>
+            )}
+            {parseInt(limit) >= 2000 && limit !== “all” && (
+              <p className=”text-[11px] text-slate-400 mt-1”>Large load — may take a moment.</p>
             )}
           </div>
         </div>
@@ -1623,10 +1728,11 @@ function DataPanel({ auth }) {
 
           {/* Table */}
           <div>
-            <div className="flex items-center justify-between mb-2.5">
+            <div className="flex items-center justify-between mb-2.5 flex-wrap gap-2">
               <p className="text-xs font-semibold text-slate-500">{result.length} row(s) — {dataset}</p>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <DriveSaveBtn
+                  label="☁ Drive CSV"
                   filename={`${dataset}.csv`}
                   mimeType="text/csv"
                   buildBlob={() => {
@@ -1640,6 +1746,7 @@ function DataPanel({ auth }) {
                     return new Blob([lines.join("\n")], { type: "text/csv" });
                   }}
                 />
+                <DriveXLSXBtn rows={result} filename={`${dataset}.xlsx`} sheetName={dataset} />
                 <ExportXLSX rows={result} filename={`${dataset}.xlsx`} sheetName={dataset} />
                 <ExportCSV rows={result} filename={`${dataset}.csv`} />
               </div>
