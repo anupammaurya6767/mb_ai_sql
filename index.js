@@ -5,6 +5,7 @@ const express = require("express");
 const sql = require("mssql");
 const cors = require("cors");
 const rootDir = __dirname;
+const { google } = require("googleapis");
 const {
   DATASET_REGISTRY,
   DATASET_KEYS,
@@ -722,6 +723,105 @@ app.get("/api/health", async (req, res) => {
     }
   }
   res.json(out);
+});
+
+/* ─────────────────────────────────────────────────────────────
+   GOOGLE DRIVE EXPORT (SERVICE ACCOUNT) — OPTIONAL
+   Requires env:
+   - GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON  (full JSON string)
+   - GOOGLE_DRIVE_FOLDER_ID             (optional default folder)
+   ───────────────────────────────────────────────────────────── */
+
+function getDriveServiceAccountJson() {
+  const raw = String(process.env.GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON || "").trim();
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch (e) {
+    console.warn("[drive] invalid GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON:", e.message);
+    return null;
+  }
+}
+
+function getDriveAuth() {
+  const sa = getDriveServiceAccountJson();
+  if (!sa?.client_email || !sa?.private_key) return null;
+  return new google.auth.JWT({
+    email: sa.client_email,
+    key: sa.private_key,
+    scopes: ["https://www.googleapis.com/auth/drive.file"],
+  });
+}
+
+async function driveUploadBuffer({ buffer, filename, mimeType, folderId }) {
+  const auth = getDriveAuth();
+  if (!auth) {
+    const e = new Error("drive_not_configured");
+    e.status = 503;
+    e.code = "drive_not_configured";
+    throw e;
+  }
+  const drive = google.drive({ version: "v3", auth });
+  const parents = [];
+  const p = String(folderId || process.env.GOOGLE_DRIVE_FOLDER_ID || "").trim();
+  if (p) parents.push(p);
+
+  const created = await drive.files.create({
+    requestBody: {
+      name: filename,
+      parents: parents.length ? parents : undefined,
+    },
+    media: { mimeType, body: Buffer.from(buffer) },
+    fields: "id,name,webViewLink",
+  });
+  return created.data;
+}
+
+function rowsToCsvBuffer(rows) {
+  const arr = Array.isArray(rows) ? rows : [];
+  if (!arr.length) return Buffer.from("", "utf8");
+  const headers = Object.keys(arr[0]);
+  const esc = (v) => {
+    const s = String(v ?? "");
+    const q = s.replace(/"/g, '""');
+    return /[",\n]/.test(q) ? `"${q}"` : q;
+  };
+  const lines = [headers.join(","), ...arr.map((r) => headers.map((h) => esc(r[h])).join(","))];
+  return Buffer.from(lines.join("\n"), "utf8");
+}
+
+app.post("/api/drive/export-dataset", rbac.requireFeature("data"), async (req, res) => {
+  const dk = String(req.body?.datasetKey || "").toLowerCase().trim();
+  const limitRaw = req.body?.limit;
+  const limit = parseLimit({ limit: limitRaw == null ? "500" : String(limitRaw) });
+  const folderId = String(req.body?.folderId || "").trim() || undefined;
+  const format = String(req.body?.format || "csv").toLowerCase().trim();
+
+  if (!dk) return res.status(400).json({ error: "missing_datasetKey" });
+  if (req.rbac && !rbac.assertDatasetAllowed(req.rbac, dk)) {
+    return res.status(403).json({ error: "dataset_denied", message: `You do not have access to dataset: ${dk}` });
+  }
+  if (format !== "csv") {
+    return res.status(400).json({ error: "unsupported_format", message: "Only csv is supported for server export right now." });
+  }
+
+  const table = resolveDatasetTable(dk);
+  if (!table) {
+    return res.status(400).json({ error: "unknown_dataset", allowed: DATASET_KEYS });
+  }
+
+  try {
+    const pool = await getPool();
+    const result = await runFilteredDatasetQuery(pool, table, dk, limit, req.body?.filters || {});
+    const rows = rowsForJson(result.recordset);
+    const buf = rowsToCsvBuffer(rows);
+    const filename = `${dk}_${new Date().toISOString().slice(0, 10)}.csv`;
+    const uploaded = await driveUploadBuffer({ buffer: buf, filename, mimeType: "text/csv", folderId });
+    res.json({ ok: true, file: uploaded, rowCount: rows.length, limit });
+  } catch (err) {
+    const status = err.status || 500;
+    res.status(status).json({ error: err.code || "drive_export_failed", message: String(err.message || err) });
+  }
 });
 
 /** Snapshot inventory (same auth as other /api routes) */
