@@ -458,10 +458,21 @@ function rowsForJson(recordset) {
 }
 
 function parseLimit(query) {
-  const rawLimit = parseInt(query.limit || "10", 10);
-  return Number.isFinite(rawLimit)
-    ? Math.min(Math.max(rawLimit, 1), 500)
-    : 10;
+  const hardCapRaw = parseInt(process.env.DATASET_HARD_CAP || "20000", 10);
+  const hardCap = Number.isFinite(hardCapRaw) ? Math.max(hardCapRaw, 500) : 20000;
+
+  const raw = query && query.limit != null ? String(query.limit).trim().toLowerCase() : "";
+  if (!raw) {
+    // Dashboard default: show up to 500 unless caller asks otherwise.
+    return 500;
+  }
+  if (raw === "all") {
+    // "All" means: up to a server-side hard cap, to avoid accidental overload.
+    return hardCap;
+  }
+
+  const rawLimit = parseInt(raw, 10);
+  return Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 500) : 500;
 }
 
 /**
@@ -483,6 +494,8 @@ function resolveDatasetTable(datasetKey) {
  * UI + Apps Script: which filters exist per dataset (driven by env columns only).
  */
 function buildConnectorConfig() {
+  const hardCapRaw = parseInt(process.env.DATASET_HARD_CAP || "20000", 10);
+  const hardCap = Number.isFinite(hardCapRaw) ? Math.max(hardCapRaw, 500) : 20000;
   const datasets = [];
   for (const entry of DATASET_REGISTRY) {
     const table = resolveDatasetTable(entry.key);
@@ -529,6 +542,9 @@ function buildConnectorConfig() {
   }
   return {
     maxLimit: 500,
+    hardCap,
+    defaultLimit: 500,
+    allowAll: true,
     datasetCount: datasets.length,
     dateInputHint: "dd.mm.yyyy, dd-mm-yyyy, or yyyy-mm-dd",
     datasets,

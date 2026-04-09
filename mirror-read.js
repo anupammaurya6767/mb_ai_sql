@@ -214,7 +214,9 @@ function filterMirrorRows(rows, datasetKey, limit, query) {
     out = out.filter((row) => cellMatchesStringFilter(row[catCol], category, catMode));
   }
 
-  const cap = Math.min(Math.max(parseInt(String(limit), 10) || 10, 1), 500);
+  const hardCapRaw = parseInt(process.env.DATASET_HARD_CAP || "20000", 10);
+  const hardCap = Number.isFinite(hardCapRaw) ? Math.max(hardCapRaw, 500) : 20000;
+  const cap = Math.min(Math.max(parseInt(String(limit), 10) || 10, 1), hardCap);
   out = out.slice(0, cap);
   return { rows: out };
 }
