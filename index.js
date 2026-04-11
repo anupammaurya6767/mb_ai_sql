@@ -824,6 +824,48 @@ app.post("/api/drive/export-dataset", rbac.requireFeature("data"), async (req, r
   }
 });
 
+/**
+ * POST /api/drive/upload-raw
+ * Browser sends already-built file data (base64) → server uploads to Drive via service account.
+ * Body: { filename, mimeType, dataBase64, folderId? }
+ * This means users NEVER need a Google OAuth Client ID — the service account does the upload.
+ */
+app.post("/api/drive/upload-raw", rbac.requireFeature("data"), async (req, res) => {
+  const filename   = String(req.body?.filename   || "export.csv").trim();
+  const mimeType   = String(req.body?.mimeType   || "text/csv").trim();
+  const dataBase64 = String(req.body?.dataBase64 || "").trim();
+  const folderId   = String(req.body?.folderId   || "").trim() || undefined;
+
+  if (!dataBase64) return res.status(400).json({ error: "missing_data", message: "dataBase64 is required." });
+
+  let buffer;
+  try {
+    buffer = Buffer.from(dataBase64, "base64");
+  } catch (e) {
+    return res.status(400).json({ error: "invalid_base64", message: "Could not decode dataBase64." });
+  }
+
+  try {
+    const uploaded = await driveUploadBuffer({ buffer, filename, mimeType, folderId });
+    res.json({ ok: true, file: uploaded });
+  } catch (err) {
+    const status = err.status || 500;
+    const isDriveNotConfigured = err.code === "drive_not_configured";
+    res.status(status).json({
+      error: err.code || "drive_upload_failed",
+      message: isDriveNotConfigured
+        ? "Google Drive not configured on server. Set GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON on Render."
+        : String(err.message || err),
+    });
+  }
+});
+
+/** GET /api/drive/status — lets the dashboard check if Drive is configured server-side */
+app.get("/api/drive/status", rbac.requireFeature("data"), (_req, res) => {
+  const configured = !!getDriveAuth();
+  res.json({ configured, folderConfigured: !!(process.env.GOOGLE_DRIVE_FOLDER_ID || "").trim() });
+});
+
 /** Snapshot inventory (same auth as other /api routes) */
 app.get("/api/mirror-status", rbac.requireFeature("data"), async (req, res) => {
   if (!isMirrorReadEnabled() || !getMirrorUrl()) {

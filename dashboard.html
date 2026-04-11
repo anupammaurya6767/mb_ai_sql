@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>ERP Connector · Dashboard</title>
+<title>Smart ERP · Business Intelligence Dashboard</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
@@ -83,6 +83,82 @@
     .data-table td { padding:9px 12px; font-size:13px; }
     .chip { padding:7px 14px; font-size:12px; }
   }
+
+  /* ─── Enhanced vibrant theme additions ─── */
+
+  /* Override btn-primary with rich gradient */
+  .btn-primary {
+    background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%) !important;
+    box-shadow: 0 2px 8px rgba(99,102,241,0.25);
+  }
+  .btn-primary:hover { background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%) !important; box-shadow: 0 6px 20px rgba(99,102,241,0.4); transform: translateY(-1px); }
+
+  /* Rich nav-active with glow */
+  .nav-active { background: linear-gradient(90deg, rgba(139,92,246,0.25) 0%, rgba(99,102,241,0.08) 100%) !important; color: #ddd6fe !important; border-right: 3px solid #8b5cf6 !important; }
+  .nav-item:hover { background: rgba(255,255,255,0.06) !important; color: #e2e8f0 !important; }
+
+  /* Vibrant gradient KPI cards */
+  .kpi-card { border-radius: 18px; padding: 22px; position: relative; overflow: hidden; transition: transform 0.2s ease, box-shadow 0.2s ease; cursor: default; }
+  .kpi-card:hover { transform: translateY(-3px); }
+  .kpi-card::before { content: ''; position: absolute; top: -40%; right: -10%; width: 160px; height: 160px; border-radius: 50%; background: rgba(255,255,255,0.08); }
+  .kpi-card::after  { content: ''; position: absolute; bottom: -50%; left: -5%; width: 120px; height: 120px; border-radius: 50%; background: rgba(255,255,255,0.05); }
+  .kpi-blue    { background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); color: white; box-shadow: 0 8px 24px rgba(79,70,229,0.35); }
+  .kpi-emerald { background: linear-gradient(135deg, #059669 0%, #0d9488 100%); color: white; box-shadow: 0 8px 24px rgba(5,150,105,0.35); }
+  .kpi-amber   { background: linear-gradient(135deg, #d97706 0%, #ea580c 100%); color: white; box-shadow: 0 8px 24px rgba(217,119,6,0.35); }
+  .kpi-rose    { background: linear-gradient(135deg, #db2777 0%, #9333ea 100%); color: white; box-shadow: 0 8px 24px rgba(219,39,119,0.35); }
+  .kpi-card .kpi-val { font-size: 32px; font-weight: 800; line-height: 1; letter-spacing: -0.5px; }
+  .kpi-card .kpi-lbl { font-size: 12px; font-weight: 600; opacity: 0.8; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.05em; }
+  .kpi-card .kpi-icon { font-size: 28px; margin-bottom: 10px; display: block; }
+
+  /* Quick action cards */
+  .quick-action-card { background: white; border-radius: 16px; padding: 20px 18px; cursor: pointer; border: 1.5px solid #f1f5f9; transition: all 0.2s ease; text-align: left; display: flex; flex-direction: column; }
+  .quick-action-card:hover { transform: translateY(-3px); box-shadow: 0 12px 32px rgba(0,0,0,0.08); border-color: #c7d2fe; }
+  .quick-action-card .qa-icon { width: 44px; height: 44px; border-radius: 14px; display: flex; align-items: center; justify-content: center; font-size: 22px; margin-bottom: 14px; flex-shrink: 0; }
+  .quick-action-card .qa-title { font-size: 15px; font-weight: 700; color: #1e293b; }
+  .quick-action-card .qa-desc { font-size: 12px; color: #64748b; margin-top: 4px; line-height: 1.5; }
+  .quick-action-card .qa-arrow { font-size: 12px; font-weight: 700; margin-top: 14px; display: flex; align-items: center; gap: 4px; }
+
+  /* Dataset mini cards on home */
+  .ds-card { background: white; border-radius: 14px; padding: 14px; border: 1.5px solid #f1f5f9; cursor: pointer; transition: all 0.18s ease; }
+  .ds-card:hover { transform: translateY(-2px); border-color: #c7d2fe; box-shadow: 0 6px 20px rgba(0,0,0,0.07); }
+
+  /* Welcome banner */
+  .welcome-banner { border-radius: 24px; padding: 28px; color: white; position: relative; overflow: hidden;
+    background: linear-gradient(135deg, #1e1040 0%, #3730a3 45%, #6d28d9 100%);
+    box-shadow: 0 16px 48px rgba(30,16,64,0.4); }
+  .welcome-banner .wb-blob1 { position: absolute; top: -40%; right: -5%; width: 300px; height: 300px; background: radial-gradient(circle, rgba(139,92,246,0.45) 0%, transparent 70%); border-radius: 50%; pointer-events: none; }
+  .welcome-banner .wb-blob2 { position: absolute; bottom: -60%; left: 15%; width: 220px; height: 220px; background: radial-gradient(circle, rgba(99,102,241,0.35) 0%, transparent 70%); border-radius: 50%; pointer-events: none; }
+
+  /* Enhanced stat-card with colored bar */
+  .stat-card-enhanced { background: white; border-radius: 14px; border: 1px solid #f1f5f9; padding: 18px; box-shadow: 0 1px 4px rgba(0,0,0,0.04); position: relative; overflow: hidden; }
+  .stat-card-enhanced:hover { box-shadow: 0 4px 16px rgba(0,0,0,0.08); transform: translateY(-1px); }
+  .stat-card-bar { position: absolute; bottom: 0; left: 0; right: 0; height: 3px; border-radius: 0 0 14px 14px; }
+
+  /* Better table header styling */
+  .data-table th { background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%) !important; }
+
+  /* Mobile: stack grid to single col */
+  @media (max-width: 480px) {
+    .kpi-card .kpi-val { font-size: 26px; }
+    .welcome-banner { padding: 20px; border-radius: 18px; }
+    .quick-action-card { padding: 16px 14px; }
+  }
+
+  /* Smooth transition for section changes */
+  .section-enter { animation: sectionEnter 0.28s cubic-bezier(.2,.8,.2,1); }
+  @keyframes sectionEnter { from { opacity:0; transform: translateY(12px); } to { opacity:1; transform: none; } }
+
+  /* Chart container improvements */
+  .chart-wrapper { border-radius: 16px; border: 1px solid #f1f5f9; background: white; padding: 20px; box-shadow: 0 1px 4px rgba(0,0,0,0.04); }
+
+  /* Glow effect for active elements */
+  .active-glow { box-shadow: 0 0 0 3px rgba(99,102,241,0.2); }
+
+  /* Badge improvements */
+  .badge { border-radius: 24px !important; }
+  .role-admin   { background: linear-gradient(135deg, #fee2e2, #fecaca); color: #dc2626; border: 1px solid #fca5a5; }
+  .role-manager { background: linear-gradient(135deg, #ede9fe, #ddd6fe); color: #7c3aed; border: 1px solid #c4b5fd; }
+  .role-viewer  { background: linear-gradient(135deg, #f1f5f9, #e2e8f0); color: #475569; border: 1px solid #cbd5e1; }
 </style>
 <script>tailwind.config = {theme:{extend:{colors:{brand:'#6366f1',brandDark:'#4f46e5'}}}}</script>
 </head>
@@ -229,6 +305,7 @@ function isDriveReady() { return !!getDriveClientId(); }
 
 
 const CHART_COLORS = ['#6366f1','#10b981','#f59e0b','#ef4444','#8b5cf6','#06b6d4','#f97316','#84cc16','#ec4899','#14b8a6'];
+const KPI_GRADIENTS = ['kpi-blue','kpi-emerald','kpi-amber','kpi-rose'];
 
 /** hint = optional dbo.Table — sent as tableHint so AI gets live columns for the right view */
 const AI_SUGGESTIONS = [
@@ -869,13 +946,13 @@ function SmartChart({ rows, label }) {
   if (!cfg) return null;
 
   return (
-    <div className="card p-5 mt-4 fade-in">
+    <div className="chart-wrapper mt-4 fade-in">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
-          <span className="text-base">{cfg.type === 'pie' ? '🥧' : cfg.type === 'line' ? '📈' : '📊'}</span>
-          <p className="text-sm font-semibold text-slate-700">{label || 'Chart'}</p>
+          <span style={{fontSize:18,filter:'drop-shadow(0 2px 4px rgba(99,102,241,0.3))'}}>{cfg.type === 'pie' ? '🥧' : cfg.type === 'line' ? '📈' : '📊'}</span>
+          <p className="text-sm font-bold text-slate-700">{label || 'Chart'}</p>
         </div>
-        <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600 font-medium capitalize">{cfg.type} chart</span>
+        <span style={{fontSize:11,padding:'3px 12px',borderRadius:20,background:'linear-gradient(135deg,#eef2ff,#ede9fe)',color:'#6366f1',fontWeight:700,border:'1px solid #c7d2fe'}} className="capitalize">{cfg.type} chart</span>
       </div>
       {cfg.type === 'bar'  && <BarChart  rows={rows} labelCol={cfg.labelCol} valueCols={cfg.valueCols} title={cfg.title} />}
       {cfg.type === 'line' && <LineChart rows={rows} labelCol={cfg.labelCol} valueCols={cfg.valueCols} title={cfg.title} />}
@@ -974,11 +1051,15 @@ function StatsBar({ rows }) {
   return (
     <div className="grid-stats mb-4">
       {stats.map((s, i) => (
-        <div key={s.key} className="stat-card">
-          <p className="text-xs text-slate-400 font-medium truncate mb-1">{s.key}</p>
-          <p className="text-xl font-bold text-slate-800">{formatNum(s.sum)}</p>
-          <p className="text-xs text-slate-400 mt-0.5">avg {formatNum(s.avg)} · {s.count} rows</p>
-          <div className="h-1 mt-2 rounded-full" style={{background: `linear-gradient(90deg,${CHART_COLORS[i]},${CHART_COLORS[i]}44)`}}/>
+        <div key={s.key} className={`kpi-card ${KPI_GRADIENTS[i % KPI_GRADIENTS.length]} fade-in`}>
+          <span className="kpi-icon">{['📈','💰','📦','🏆'][i % 4]}</span>
+          <div className="kpi-val" style={{position:'relative',zIndex:1}}>{formatNum(s.sum)}</div>
+          <div className="kpi-lbl" style={{position:'relative',zIndex:1}}>{s.key}</div>
+          <div style={{position:'relative',zIndex:1,marginTop:10,display:'flex',alignItems:'center',gap:12,fontSize:11,opacity:0.8}}>
+            <span>avg {formatNum(s.avg)}</span>
+            <span>·</span>
+            <span>{s.count} rows</span>
+          </div>
         </div>
       ))}
     </div>
@@ -1106,6 +1187,177 @@ function ExportXLSX({ rows, filename = "export.xlsx", sheetName = "Data" }) {
 }
 
 /* ═══════════════════════════════════════════════
+   HOME / OVERVIEW PANEL
+═══════════════════════════════════════════════ */
+function HomePanel({ auth, onNavigate }) {
+  const [connectorConfig, setConnectorConfig] = useState(null);
+  const history = useMemo(() => { try { return JSON.parse(localStorage.getItem("erp_ai_history") || "[]"); } catch { return []; } }, []);
+  const { mobile } = useBreakpoint();
+
+  useEffect(() => {
+    apiFetch("/api/connector-config", { token: auth.token })
+      .then(d => setConnectorConfig(d))
+      .catch(() => {});
+  }, [auth.token]);
+
+  const features = auth.features || [];
+  const datasetCount = connectorConfig?.datasets?.length ?? "—";
+  const queryCount   = history.length;
+  const featureCount = features.length;
+
+  const now = new Date();
+  const hour = now.getHours();
+  const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const dateStr = now.toLocaleDateString("en-US", { weekday:"long", month:"long", day:"numeric" });
+
+  const quickActions = [
+    features.includes("ai") && {
+      icon: "✨", label: "AI Query", desc: "Ask anything in plain English — AI runs SQL and charts results instantly",
+      key: "ai", color: "#6366f1", bg: "rgba(99,102,241,0.09)", border: "rgba(99,102,241,0.2)"
+    },
+    features.includes("data") && {
+      icon: "📊", label: "Load Dataset", desc: "Browse, filter, and export any of your registered ERP datasets",
+      key: "data", color: "#10b981", bg: "rgba(16,185,129,0.09)", border: "rgba(16,185,129,0.2)"
+    },
+    features.includes("explorer") && {
+      icon: "🔍", label: "DB Explorer", desc: "Inspect database tables and views, preview data, ask AI about any table",
+      key: "explorer", color: "#f59e0b", bg: "rgba(245,158,11,0.09)", border: "rgba(245,158,11,0.2)"
+    },
+    features.includes("admin") && {
+      icon: "🔑", label: "User Admin", desc: "Manage user accounts, passwords, roles, and access permissions",
+      key: "admin", color: "#ef4444", bg: "rgba(239,68,68,0.09)", border: "rgba(239,68,68,0.2)"
+    },
+  ].filter(Boolean);
+
+  const kpiCards = [
+    { val: datasetCount, lbl: "Datasets Available", icon: "🗄", grad: "kpi-blue"    },
+    { val: queryCount,   lbl: "AI Queries Made",    icon: "✨", grad: "kpi-emerald" },
+    { val: featureCount, lbl: "Features Enabled",   icon: "⚡", grad: "kpi-amber"   },
+    { val: auth.role?.toUpperCase() || "—", lbl: "Your Role", icon: "🎖", grad: "kpi-rose" },
+  ];
+
+  const roleColor = { admin: "rgba(239,68,68,0.3)", manager: "rgba(99,102,241,0.3)", viewer: "rgba(100,116,139,0.3)" }[auth.role] || "rgba(255,255,255,0.2)";
+  const roleBg    = { admin: "#fecaca", manager: "#ddd6fe", viewer: "#e2e8f0" }[auth.role] || "#e2e8f0";
+  const roleText  = { admin: "#991b1b", manager: "#4c1d95", viewer: "#334155" }[auth.role] || "#334155";
+
+  return (
+    <div className="space-y-6 fade-in">
+
+      {/* ── Welcome Banner ── */}
+      <div className="welcome-banner">
+        <div className="wb-blob1" /><div className="wb-blob2" />
+        <div style={{position:"relative",zIndex:1}}>
+          <p style={{fontSize:13,fontWeight:500,opacity:.7,marginBottom:2}}>{greeting} · {dateStr}</p>
+          <h1 style={{fontSize:mobile?22:28,fontWeight:800,lineHeight:1.15,letterSpacing:"-0.5px"}}>
+            {auth.name || auth.email?.split("@")[0]}
+          </h1>
+          <div style={{display:"flex",alignItems:"center",gap:10,marginTop:10,flexWrap:"wrap"}}>
+            <span style={{display:"inline-flex",alignItems:"center",padding:"4px 14px",borderRadius:24,fontSize:11,fontWeight:700,background:roleColor,color:"white",letterSpacing:"0.08em"}}>
+              {auth.role?.toUpperCase()}
+            </span>
+            <span style={{fontSize:12,opacity:.55}}>{auth.email}</span>
+          </div>
+          <div style={{display:"flex",gap:mobile?16:32,marginTop:20,paddingTop:18,borderTop:"1px solid rgba(255,255,255,0.12)",flexWrap:"wrap"}}>
+            {kpiCards.slice(0,3).map((k,i) => (
+              <div key={i}>
+                <div style={{fontSize:mobile?22:28,fontWeight:800,lineHeight:1}}>{k.val}</div>
+                <div style={{fontSize:11,opacity:.6,marginTop:3}}>{k.lbl}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* ── Full KPI cards row ── */}
+      <div className="grid-stats">
+        {kpiCards.map((k,i) => (
+          <div key={i} className={`kpi-card ${k.grad} fade-in`}>
+            <span className="kpi-icon">{k.icon}</span>
+            <div className="kpi-val" style={{position:"relative",zIndex:1,fontSize:typeof k.val==="string"&&k.val.length>4?20:32}}>{k.val}</div>
+            <div className="kpi-lbl" style={{position:"relative",zIndex:1}}>{k.lbl}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* ── Quick Actions ── */}
+      <div>
+        <p style={{fontSize:11,fontWeight:700,color:"#94a3b8",textTransform:"uppercase",letterSpacing:".08em",marginBottom:12}}>Quick Actions</p>
+        <div style={{display:"grid",gap:12,gridTemplateColumns:`repeat(auto-fill,minmax(${mobile?150:190}px,1fr))`}}>
+          {quickActions.map(a => (
+            <button key={a.key} className="quick-action-card fade-in" onClick={() => onNavigate(a.key)}
+              style={{borderColor: a.border}}>
+              <div className="qa-icon" style={{background:a.bg,border:`1px solid ${a.border}`}}>{a.icon}</div>
+              <div className="qa-title">{a.label}</div>
+              <div className="qa-desc">{a.desc}</div>
+              <div className="qa-arrow" style={{color:a.color}}>Open <span>→</span></div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* ── Datasets ── */}
+      {connectorConfig?.datasets?.length > 0 && (
+        <div>
+          <p style={{fontSize:11,fontWeight:700,color:"#94a3b8",textTransform:"uppercase",letterSpacing:".08em",marginBottom:12}}>Available Datasets</p>
+          <div style={{display:"grid",gap:10,gridTemplateColumns:`repeat(auto-fill,minmax(${mobile?140:160}px,1fr))`}}>
+            {connectorConfig.datasets.map((ds,i) => (
+              <button key={ds.key} className="ds-card fade-in" onClick={() => onNavigate("data")} title={`Open ${ds.label}`}>
+                <div style={{width:36,height:36,borderRadius:10,background:CHART_COLORS[i%CHART_COLORS.length]+"22",border:`1px solid ${CHART_COLORS[i%CHART_COLORS.length]}33`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:18,marginBottom:10}}>📊</div>
+                <p style={{fontWeight:700,fontSize:13,color:"#1e293b",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ds.label}</p>
+                <p style={{fontSize:11,color:"#94a3b8",marginTop:2,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ds.key}</p>
+                <p style={{fontSize:11,color:CHART_COLORS[i%CHART_COLORS.length],fontWeight:600,marginTop:8}}>Load →</p>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ── Recent AI Queries ── */}
+      {history.length > 0 && (
+        <div>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12}}>
+            <p style={{fontSize:11,fontWeight:700,color:"#94a3b8",textTransform:"uppercase",letterSpacing:".08em"}}>Recent AI Queries</p>
+            <button onClick={() => onNavigate("ai")} style={{fontSize:11,color:"#6366f1",fontWeight:600,background:"none",border:"none",cursor:"pointer"}}>View all →</button>
+          </div>
+          <div className="card" style={{overflow:"hidden"}}>
+            {history.slice(0,6).map((h,i) => (
+              <button key={i} onClick={() => onNavigate("ai")}
+                style={{display:"flex",alignItems:"center",gap:12,width:"100%",padding:"11px 16px",background:"none",border:"none",borderBottom:i<5&&i<history.length-1?"1px solid #f8fafc":"none",cursor:"pointer",textAlign:"left",transition:"background 0.1s"}}
+                onMouseEnter={e=>e.currentTarget.style.background="#f8fafc"}
+                onMouseLeave={e=>e.currentTarget.style.background="none"}>
+                <span style={{fontSize:14,color:"#c7d2fe",flexShrink:0}}>✨</span>
+                <span style={{fontSize:13,color:"#334155",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",flex:1}}>{h}</span>
+                <span style={{fontSize:11,color:"#cbd5e1",flexShrink:0}}>→</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ── Role & Features info ── */}
+      <div className="card" style={{padding:20}}>
+        <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:14}}>
+          <div style={{width:40,height:40,borderRadius:12,background:roleBg,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20}}>
+            {auth.role==="admin"?"👑":auth.role==="manager"?"📋":"👁"}
+          </div>
+          <div>
+            <p style={{fontWeight:700,fontSize:14,color:"#1e293b"}}>{auth.name || "User"}</p>
+            <p style={{fontSize:12,color:"#64748b"}}>{auth.email}</p>
+          </div>
+          <span style={{marginLeft:"auto",fontSize:11,fontWeight:700,padding:"3px 12px",borderRadius:20,background:roleBg,color:roleText}}>{auth.role}</span>
+        </div>
+        <p style={{fontSize:11,fontWeight:700,color:"#94a3b8",textTransform:"uppercase",letterSpacing:".06em",marginBottom:8}}>Enabled Features</p>
+        <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+          {features.map(f => (
+            <span key={f} style={{fontSize:11,padding:"3px 12px",borderRadius:20,background:"#eef2ff",color:"#4f46e5",fontWeight:600,border:"1px solid #c7d2fe"}}>{f}</span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
    LOGIN PAGE
 ═══════════════════════════════════════════════ */
 function LoginPage({ onLogin }) {
@@ -1137,21 +1389,22 @@ function LoginPage({ onLogin }) {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4" style={{background:'linear-gradient(135deg,#0f172a 0%,#1e1b4b 50%,#0f172a 100%)'}}>
+    <div className="min-h-screen flex items-center justify-center p-4" style={{background:'linear-gradient(135deg,#0a0918 0%,#1a1040 35%,#2d1b6b 65%,#0f0c2e 100%)'}}>
       {/* Decorative blobs */}
-      <div style={{position:'fixed',top:'10%',left:'10%',width:400,height:400,background:'radial-gradient(circle,rgba(99,102,241,0.15),transparent 70%)',borderRadius:'50%',pointerEvents:'none'}}/>
-      <div style={{position:'fixed',bottom:'10%',right:'10%',width:350,height:350,background:'radial-gradient(circle,rgba(139,92,246,0.12),transparent 70%)',borderRadius:'50%',pointerEvents:'none'}}/>
+      <div style={{position:'fixed',top:'8%',left:'8%',width:500,height:500,background:'radial-gradient(circle,rgba(99,102,241,0.18),transparent 70%)',borderRadius:'50%',pointerEvents:'none'}}/>
+      <div style={{position:'fixed',bottom:'8%',right:'8%',width:420,height:420,background:'radial-gradient(circle,rgba(139,92,246,0.15),transparent 70%)',borderRadius:'50%',pointerEvents:'none'}}/>
+      <div style={{position:'fixed',top:'50%',left:'50%',transform:'translate(-50%,-50%)',width:600,height:600,background:'radial-gradient(circle,rgba(79,70,229,0.06),transparent 70%)',borderRadius:'50%',pointerEvents:'none'}}/>
 
       <div className="w-full max-w-sm fade-in" style={{position:'relative',zIndex:1}}>
         {/* Card */}
-        <div className="rounded-2xl p-8" style={{background:'rgba(255,255,255,0.05)',backdropFilter:'blur(20px)',border:'1px solid rgba(255,255,255,0.12)',boxShadow:'0 32px 64px rgba(0,0,0,0.4)'}}>
+        <div className="rounded-2xl p-8" style={{background:'rgba(255,255,255,0.04)',backdropFilter:'blur(24px)',border:'1px solid rgba(255,255,255,0.1)',boxShadow:'0 40px 80px rgba(0,0,0,0.5), 0 0 0 1px rgba(139,92,246,0.1)'}}>
           {/* Logo */}
           <div className="flex items-center gap-3 mb-8">
-            <div className="w-11 h-11 rounded-xl flex items-center justify-center text-white font-bold text-lg flex-shrink-0"
-              style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)',boxShadow:'0 4px 16px rgba(99,102,241,0.4)'}}>E</div>
+            <div className="w-12 h-12 rounded-2xl flex items-center justify-center text-white font-black text-xl flex-shrink-0"
+              style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)',boxShadow:'0 6px 20px rgba(99,102,241,0.5), 0 0 0 1px rgba(255,255,255,0.1)'}}>✦</div>
             <div>
-              <h1 className="font-bold text-white text-base leading-tight">ERP Connector</h1>
-              <p className="text-xs text-slate-400">Business Intelligence Dashboard</p>
+              <h1 className="font-black text-white text-base leading-tight tracking-tight">Smart ERP Dashboard</h1>
+              <p className="text-xs" style={{color:'rgba(199,210,254,0.5)'}}>Business Intelligence · Data Portal</p>
             </div>
           </div>
 
@@ -2160,19 +2413,50 @@ function SettingsPanel({ auth }) {
         {/* Admin-only: Client ID setup */}
         {isAdmin && (
           <>
+            {/* ── CRITICAL WARNING: App Publishing ── */}
+            {driveReady && (
+              <div className="rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-3 space-y-2">
+                <p className="text-xs font-bold text-amber-800">⚠️ If managers/viewers get "Access blocked" — fix this first</p>
+                <p className="text-xs text-amber-700 leading-relaxed">
+                  Your OAuth app is in <strong>Testing mode</strong> by default. Only your own Gmail can sign in.
+                  Managers and viewers are blocked until you do one of these:
+                </p>
+                <div className="space-y-2 text-xs text-amber-800">
+                  <div className="rounded-lg bg-white border border-amber-200 px-3 py-2">
+                    <p className="font-bold text-amber-900 mb-1">Option A — Add each user as a Test User (quick fix)</p>
+                    <ol className="list-decimal list-inside space-y-1 text-amber-700">
+                      <li>Go to <strong>console.cloud.google.com</strong> → APIs &amp; Services → <strong>OAuth consent screen</strong></li>
+                      <li>Scroll down to <strong>Test users</strong> section</li>
+                      <li>Click <strong>+ Add users</strong> → add every manager/viewer's Gmail address</li>
+                      <li>Save — they can now sign in immediately</li>
+                    </ol>
+                  </div>
+                  <div className="rounded-lg bg-white border border-amber-200 px-3 py-2">
+                    <p className="font-bold text-amber-900 mb-1">Option B — Publish the app (best for teams, recommended)</p>
+                    <ol className="list-decimal list-inside space-y-1 text-amber-700">
+                      <li>Go to <strong>console.cloud.google.com</strong> → APIs &amp; Services → <strong>OAuth consent screen</strong></li>
+                      <li>Click <strong>Publish App</strong> → Confirm</li>
+                      <li>Since this is an internal company tool, Google does <em>not</em> require verification for <code className="bg-amber-100 px-0.5 rounded font-mono">drive.file</code> scope</li>
+                      <li>All Google accounts can now sign in — no list needed</li>
+                    </ol>
+                  </div>
+                </div>
+                <p className="text-[10px] text-amber-600">
+                  Note: "redirect_uri_mismatch" in this context is Google's misleading error for "user not allowed in testing mode" — your Client ID and origin are correct.
+                </p>
+              </div>
+            )}
+
             <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-xs text-slate-700 space-y-2">
-              <p className="font-bold text-slate-800">Admin one-time setup (you do this once):</p>
+              <p className="font-bold text-slate-800">Initial setup checklist:</p>
               <ol className="list-decimal list-inside space-y-1.5 text-slate-600">
-                <li>Go to <strong>console.cloud.google.com</strong> → APIs &amp; Services → Library → Enable <strong>Google Drive API</strong></li>
-                <li>APIs &amp; Services → Credentials → <strong>Create Credential → OAuth 2.0 Client ID</strong>
-                  <ul className="list-disc list-inside ml-4 mt-1 space-y-1">
-                    <li>Application type: <strong>Web application</strong></li>
-                    <li>Authorised JavaScript origins: <code className="bg-slate-200 px-1 rounded font-mono">https://mb-ai-sql-v8wk.onrender.com</code></li>
-                    <li>Authorised redirect URIs: <em>leave empty</em></li>
-                  </ul>
+                <li>Google Cloud Console → APIs &amp; Services → Library → Enable <strong>Google Drive API</strong> ✓</li>
+                <li>Credentials → Create → OAuth 2.0 Client ID → Web application<br/>
+                  <span className="ml-4 text-slate-500">Authorised JavaScript origins: <code className="bg-slate-200 px-1 rounded font-mono">https://mb-ai-sql-v8wk.onrender.com</code></span><br/>
+                  <span className="ml-4 text-slate-500">Authorised redirect URIs: <em>leave empty</em></span>
                 </li>
-                <li>Copy the Client ID (ends in <code className="bg-slate-200 px-1 rounded font-mono">.apps.googleusercontent.com</code>)</li>
-                <li>Paste it below and click Save</li>
+                <li>OAuth consent screen → <strong>Publish App</strong> (so all team members can sign in)</li>
+                <li>Copy Client ID → paste below → Save</li>
               </ol>
             </div>
 
@@ -2191,7 +2475,7 @@ function SettingsPanel({ auth }) {
 
             <div>
               <label className="block text-xs font-semibold text-slate-500 mb-1.5">
-                Default Drive folder ID <span className="font-normal text-slate-400">(optional — users can save to any folder in their Drive)</span>
+                Default Drive folder ID <span className="font-normal text-slate-400">(optional)</span>
               </label>
               <input
                 type="text"
@@ -2208,29 +2492,25 @@ function SettingsPanel({ auth }) {
             <div className="flex gap-2 flex-wrap">
               <button onClick={save} className="btn-primary">{saved ? "✓ Saved" : "Save"}</button>
               {driveReady && (
-                <button
-                  onClick={testDrive}
-                  disabled={testStatus === "testing"}
-                  className="btn-ghost"
-                >
+                <button onClick={testDrive} disabled={testStatus === "testing"} className="btn-ghost">
                   {testStatus === "testing" ? "Testing…" : "Test Drive connection"}
                 </button>
               )}
             </div>
 
             {testStatus === "ok" && (
-              <p className="text-xs text-emerald-600 font-semibold">✅ Google Drive connection successful! Users can now save to their Drive.</p>
+              <p className="text-xs text-emerald-600 font-semibold">✅ Your Drive connection works. Now publish the app so managers/viewers can also sign in (see warning above).</p>
             )}
             {testStatus && testStatus !== "ok" && testStatus !== "testing" && (
-              <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">
-                <p className="font-semibold mb-1">❌ Test failed:</p>
+              <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 space-y-1.5">
+                <p className="font-semibold">❌ Connection failed:</p>
                 <p>{testStatus}</p>
-                {testStatus.includes("redirect_uri_mismatch") || testStatus.includes("invalid") ? (
-                  <p className="mt-1.5 text-red-600">
-                    Fix: In Google Cloud Console → Credentials → your OAuth Client → add
-                    <strong> https://mb-ai-sql-v8wk.onrender.com</strong> to "Authorised JavaScript origins".
+                {(testStatus.includes("redirect_uri_mismatch") || testStatus.includes("invalid_client") || testStatus.includes("invalid")) && (
+                  <p className="text-red-600">
+                    Fix: In Google Cloud Console → Credentials → your OAuth Client ID → make sure
+                    <strong> https://mb-ai-sql-v8wk.onrender.com</strong> is in "Authorised JavaScript origins" (not redirect URIs).
                   </p>
-                ) : null}
+                )}
               </div>
             )}
           </>
@@ -2278,6 +2558,7 @@ function SettingsPanel({ auth }) {
    DASHBOARD (dark sidebar + main content)
 ═══════════════════════════════════════════════ */
 const NAV_ITEMS = [
+  { key: "home",     label: "Home",      icon: "🏠", feature: null       },
   { key: "ai",       label: "AI Query",  icon: "✨", feature: "ai"       },
   { key: "data",     label: "Data",      icon: "📊", feature: "data"     },
   { key: "explorer", label: "Explorer",  icon: "🔍", feature: "explorer" },
@@ -2287,7 +2568,7 @@ const NAV_ITEMS = [
 ];
 
 function Dashboard({ auth, onLogout }) {
-  const [section, setSection]         = useState("ai");
+  const [section, setSection]         = useState("home");
   const [aiContext, setAiContext]      = useState(null);
   const [showChangePwd, setChangePwd] = useState(auth.firstRun);
   const [sidebarOpen, setSidebar]     = useState(true);
@@ -2322,15 +2603,15 @@ function Dashboard({ auth, onLogout }) {
         <div className="fixed inset-0 z-50 flex fade-in" onClick={() => setDrawer(false)}>
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
           <aside className="relative z-10 w-72 max-w-[85vw] h-full flex flex-col slide-in"
-            style={{background:'#0f172a',boxShadow:'4px 0 32px rgba(0,0,0,0.4)'}}
+            style={{background:'linear-gradient(180deg,#1a1040 0%,#0f0c2e 60%,#0a0918 100%)',boxShadow:'4px 0 40px rgba(0,0,0,0.5)'}}
             onClick={e => e.stopPropagation()}>
             {/* Logo */}
             <div className="h-16 flex items-center gap-3 px-5 border-b flex-shrink-0" style={{borderColor:'rgba(255,255,255,0.07)'}}>
-              <div className="w-9 h-9 rounded-xl flex items-center justify-center text-white font-bold flex-shrink-0"
-                style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)'}}>E</div>
+              <div className="w-9 h-9 rounded-xl flex items-center justify-center text-white font-black text-lg flex-shrink-0"
+                style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)',boxShadow:'0 3px 10px rgba(99,102,241,0.5)'}}>✦</div>
               <div>
-                <p className="font-bold text-white text-sm">ERP Connect</p>
-                <p className="text-xs" style={{color:'rgba(255,255,255,0.3)'}}>Dashboard</p>
+                <p className="font-black text-white text-sm tracking-tight">Smart ERP</p>
+                <p className="text-xs" style={{color:'rgba(199,210,254,0.4)'}}>Data Dashboard</p>
               </div>
               <button onClick={() => setDrawer(false)} className="ml-auto text-slate-500 hover:text-slate-300 text-xl p-1">✕</button>
             </div>
@@ -2372,16 +2653,16 @@ function Dashboard({ auth, onLogout }) {
       {/* ── Desktop / Tablet Sidebar ── */}
       {showDesktopSidebar && (
         <aside className={`${sidebarOpen ? "w-56" : "w-14"} flex-shrink-0 flex flex-col transition-all duration-200 overflow-hidden`}
-          style={{background:'#0f172a',borderRight:'1px solid rgba(255,255,255,0.06)'}}>
+          style={{background:'linear-gradient(180deg, #1a1040 0%, #0f0c2e 60%, #0a0918 100%)',borderRight:'1px solid rgba(255,255,255,0.07)'}}>
           {/* Logo */}
           <div className={`h-14 flex items-center gap-3 border-b flex-shrink-0 ${sidebarOpen ? 'px-4' : 'px-3 justify-center'}`}
             style={{borderColor:'rgba(255,255,255,0.07)'}}>
-            <div className="w-8 h-8 rounded-xl flex items-center justify-center text-white font-bold text-sm flex-shrink-0"
-              style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)',boxShadow:'0 2px 8px rgba(99,102,241,0.5)'}}>E</div>
+            <div className="w-8 h-8 rounded-xl flex items-center justify-center text-white font-black text-base flex-shrink-0"
+              style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)',boxShadow:'0 3px 10px rgba(99,102,241,0.6)'}}>✦</div>
             {sidebarOpen && (
               <div>
-                <p className="font-bold text-white text-sm leading-tight">ERP Connect</p>
-                <p className="text-xs" style={{color:'rgba(255,255,255,0.3)'}}>Dashboard</p>
+                <p className="font-black text-white text-sm leading-tight tracking-tight">Smart ERP</p>
+                <p className="text-xs" style={{color:'rgba(199,210,254,0.4)'}}>Data Dashboard</p>
               </div>
             )}
           </div>
@@ -2440,8 +2721,8 @@ function Dashboard({ auth, onLogout }) {
       {/* ── Main Content ── */}
       <main ref={contentRef} className="flex-1 overflow-y-auto flex flex-col min-w-0">
         {/* Top bar */}
-        <header className="h-14 bg-white/90 border-b border-slate-100 flex items-center gap-3 sticky top-0 z-20 flex-shrink-0 backdrop-blur"
-          style={{boxShadow:'0 1px 10px rgba(2,6,23,0.05)',padding:'0 16px'}}>
+        <header className="h-14 bg-white/95 border-b border-slate-100 flex items-center gap-3 sticky top-0 z-20 flex-shrink-0 backdrop-blur"
+          style={{boxShadow:'0 1px 12px rgba(30,16,64,0.07)',padding:'0 16px'}}>
 
           {/* Hamburger */}
           <button onClick={() => mobile ? setDrawer(true) : setSidebar(s => !s)}
@@ -2488,7 +2769,8 @@ function Dashboard({ auth, onLogout }) {
 
         {/* Panel content */}
         <div className={`flex-1 max-w-5xl w-full mx-auto panel-shell ${mobile ? 'p-4 pb-24' : 'p-6'}`}>
-          <div key={section} className="slide-up">
+          <div key={section} className="section-enter">
+            {section === "home"     && <HomePanel auth={auth} onNavigate={navigate} />}
             {section === "ai"       && <AIQueryPanel auth={auth} initialContext={aiContext} />}
             {section === "data"     && <DataPanel auth={auth} />}
             {section === "explorer" && <ExplorerPanel auth={auth} onAskAI={handleAskAI} />}
@@ -2502,15 +2784,15 @@ function Dashboard({ auth, onLogout }) {
       {/* ── Mobile Bottom Navigation ── */}
       {mobile && (
         <nav className="fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around pb-safe"
-          style={{background:'#0f172a',borderTop:'1px solid rgba(255,255,255,0.08)',minHeight:60,boxShadow:'0 -4px 24px rgba(0,0,0,0.35)'}}>
+          style={{background:'linear-gradient(180deg,#1a1040 0%,#0f0c2e 100%)',borderTop:'1px solid rgba(139,92,246,0.2)',minHeight:62,boxShadow:'0 -8px 32px rgba(10,9,24,0.55)'}}>
           {visibleNav.slice(0, 5).map(n => (
             <button key={n.key} onClick={() => navigate(n.key)}
               className="flex flex-col items-center gap-0.5 py-2 px-1 flex-1 transition-all soft-pop"
-              style={{color: section === n.key ? '#a5b4fc' : 'rgba(255,255,255,0.38)'}}>
-              <span className="text-xl leading-none">{n.icon}</span>
-              <span className="text-[10px] font-medium leading-tight">{n.label.length > 7 ? n.label.slice(0,7) : n.label}</span>
+              style={{color: section === n.key ? '#c4b5fd' : 'rgba(255,255,255,0.32)'}}>
+              <span className="text-xl leading-none" style={{filter: section === n.key ? 'drop-shadow(0 0 6px rgba(167,139,250,0.6))' : 'none'}}>{n.icon}</span>
+              <span className="text-[10px] font-semibold leading-tight mt-0.5">{n.label.length > 7 ? n.label.slice(0,7) : n.label}</span>
               {section === n.key && (
-                <div className="w-4 h-0.5 rounded-full mt-0.5" style={{background:'#6366f1'}}/>
+                <div className="rounded-full mt-0.5" style={{width:20,height:3,background:'linear-gradient(90deg,#8b5cf6,#6366f1)',boxShadow:'0 0 8px rgba(139,92,246,0.6)'}}/>
               )}
             </button>
           ))}
