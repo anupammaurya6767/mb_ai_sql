@@ -458,9 +458,22 @@ function rowsForJson(recordset) {
   });
 }
 
-function parseLimit(query) {
+function getDatasetHardCap() {
   const hardCapRaw = parseInt(process.env.DATASET_HARD_CAP || "20000", 10);
-  const hardCap = Number.isFinite(hardCapRaw) ? Math.max(hardCapRaw, 500) : 20000;
+  return Number.isFinite(hardCapRaw) ? Math.max(hardCapRaw, 500) : 20000;
+}
+
+/** Upper bound for explicit numeric ?limit= (dashboard row dropdown goes up to 5,000). */
+function getDatasetPageMax() {
+  const hardCap = getDatasetHardCap();
+  const raw = parseInt(process.env.DATASET_PAGE_MAX || "5000", 10);
+  const n = Number.isFinite(raw) && raw >= 1 ? raw : 5000;
+  return Math.min(n, hardCap);
+}
+
+function parseLimit(query) {
+  const hardCap = getDatasetHardCap();
+  const pageMax = getDatasetPageMax();
 
   const raw = query && query.limit != null ? String(query.limit).trim().toLowerCase() : "";
   if (!raw) {
@@ -473,7 +486,7 @@ function parseLimit(query) {
   }
 
   const rawLimit = parseInt(raw, 10);
-  return Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 500) : 500;
+  return Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), pageMax) : 500;
 }
 
 /**
@@ -495,8 +508,8 @@ function resolveDatasetTable(datasetKey) {
  * UI + Apps Script: which filters exist per dataset (driven by env columns only).
  */
 function buildConnectorConfig() {
-  const hardCapRaw = parseInt(process.env.DATASET_HARD_CAP || "20000", 10);
-  const hardCap = Number.isFinite(hardCapRaw) ? Math.max(hardCapRaw, 500) : 20000;
+  const hardCap = getDatasetHardCap();
+  const pageMax = getDatasetPageMax();
   const datasets = [];
   for (const entry of DATASET_REGISTRY) {
     const table = resolveDatasetTable(entry.key);
@@ -542,7 +555,7 @@ function buildConnectorConfig() {
     });
   }
   return {
-    maxLimit: 500,
+    maxLimit: pageMax,
     hardCap,
     defaultLimit: 500,
     allowAll: true,
