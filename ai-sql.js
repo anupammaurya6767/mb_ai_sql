@@ -105,10 +105,20 @@ COLUMN NAMES — critical:
 - If a concept (e.g. "category") has no matching column, omit it or use the closest column listed.
 - NEVER invent NetAmount — it is usually NOT a column. On dbo.VwAISalesData use SaleNetAmount when listed. On purchase PowerBI views, use the amount/value column from that view's list (e.g. names containing Amount, Value, NetAmt, Cost).
 - Never use InvCategoryName or CategoryName unless listed.
+- If the question asks for readable product/item names with sales amounts, join dbo.VwAISalesData with dbo.VwMstItems (or dbo.VwAIMstItems if focused) on ItemId and use Description / ArticleShortName / ItemCode when available instead of returning only ItemId.
+- If the question asks customer details beyond CustomerId, prefer joining/using dbo.VwAICustomerDetails when present in focused schema.
+- For "average order value", aggregate per InvoiceId first, then average that per grouping dimension (for example BranchId).
 
 Purchase / vendor / supplier questions: prefer the FOCUSED TABLE blocks for PUR_REPORT / SUPPLIER_PUR / VwAISupplier when present — do not answer those using only sales-line columns.
 
 Prefer analytic views (VwAI*, VW_MB_POWERBI_*) and aggregates (SUM, COUNT with GROUP BY) for breakdowns, totals, and rankings.
+
+INTENT QUALITY GUARDRAILS:
+- If user asks for "top products" / "product names", do not return only ItemId when name columns are available in focused item views.
+- If user asks for "top vendors by purchase amount/value", prefer amount/value/net columns over quantity columns unless quantity was explicitly requested.
+- If user asks "average order value", do a two-step aggregation: order-total by InvoiceId, then AVG(order-total) at requested grouping level.
+- If user asks for "zero sales branches", start from branch list and anti-join / left-join sales for the date window.
+- If user asks "today/this month/last N days", always apply a date predicate in SQL unless no date column exists in focused schema.
 
 Schema and dataset reference:
 ${schemaCatalog}`;

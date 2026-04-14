@@ -87,6 +87,16 @@ function inferKeywordTableHints(question) {
     add("dbo.VW_MB_POWERBI_SUPPLIER_PUR_REPORT");
     add("dbo.VwAISupplier");
   }
+  if (/\b(product|products|item|items|sku|article)\b/.test(q)) {
+    // Product-name requests usually need item masters in addition to sales lines.
+    add("dbo.VwAISalesData");
+    add("dbo.VwMstItems");
+    add("dbo.VwAIMstItems");
+  }
+  if (/\b(customer|customers|buyer|buyers)\b/.test(q)) {
+    add("dbo.VwAISalesData");
+    add("dbo.VwAICustomerDetails");
+  }
   if (
     /\b(branch|branches)\b/.test(q) &&
     /\b(zero|no sales|without sales|didn'?t sell|this week|last\s*7|last seven)\b/.test(q)
@@ -101,7 +111,62 @@ function inferKeywordTableHints(question) {
   if (/\b(stock|inventory|quantity|reorder)\b/.test(q) && /\b(low|less than|minimum)\b/.test(q)) {
     add("dbo.VwAIStockData");
   }
+  if (/\b(category|subcategory|department)\b/.test(q)) {
+    add("dbo.VwMstItems");
+    add("dbo.VwAIMstItems");
+    add("dbo.VwAISalesData");
+  }
+  if (/\b(transaction|transactions|invoice|bill|bills)\b/.test(q)) {
+    add("dbo.VwAISalesData");
+  }
+  if (/\b(trend|monthly|daily|week|year|yoy|mom)\b/.test(q) && /\b(sales|revenue|amount)\b/.test(q)) {
+    add("dbo.VwAISalesData");
+  }
   return out;
+}
+
+/**
+ * Converts ambiguous business questions into stricter intent guidance.
+ * This text is appended to the user question so model picks better joins/metrics.
+ */
+function buildIntentGuidance(question) {
+  const q = String(question || "").toLowerCase();
+  const lines = [];
+  const has = (re) => re.test(q);
+
+  if (has(/\b(product|products|item|items|sku|article)\b/) && has(/\b(sales|revenue|amount|top|highest|rank)\b/)) {
+    lines.push(
+      "- If ProductName is requested, join sales with item master by ItemId and return readable name columns when available."
+    );
+  }
+  if (has(/\b(customer|customers|buyer|buyers)\b/) && has(/\b(top|highest|sales|amount|revenue|value)\b/)) {
+    lines.push(
+      "- For customer ranking, aggregate SaleNetAmount by customer and include customer details from customer master when available."
+    );
+  }
+  if (has(/\b(vendor|supplier|purchase)\b/) && has(/\b(top|highest|amount|value|report)\b/)) {
+    lines.push(
+      "- For vendor purchase ranking, use amount/value/net cost columns; do not rank by quantity unless the user asks for quantity."
+    );
+  }
+  if (has(/\b(average order value|aov)\b/)) {
+    lines.push(
+      "- For average order value, compute order totals per InvoiceId first, then average those totals by the requested dimension."
+    );
+  }
+  if (has(/\b(zero sales|no sales|without sales)\b/) && has(/\b(branch|branches)\b/)) {
+    lines.push(
+      "- For zero-sales branches, start from branch master and LEFT JOIN sales, then filter branches with no matching sales in the period."
+    );
+  }
+  if (has(/\b(today|yesterday|last\s*7|this month|last month|last \d+ days)\b/)) {
+    lines.push("- Apply the requested time filter directly on the date column from the focused sales/purchase table.");
+  }
+
+  if (!lines.length) {
+    return "";
+  }
+  return `\n\nIntent guidance (must follow if relevant):\n${lines.join("\n")}`;
 }
 
 /**
@@ -1063,12 +1128,14 @@ app.post("/api/query/ai", rbac.requireFeature("ai"), async (req, res) => {
 
   const schemaContext = await ensureAiSchemaContext(pool);
 
+  const guidedQuestion = `${question}${buildIntentGuidance(question)}`;
+
   let sqlText;
   try {
     sqlText = await nlToSelectSql({
       apiKey: String(apiKey).trim(),
       model,
-      question,
+      question: guidedQuestion,
       schemaCatalog: schemaContext,
     });
   } catch (err) {
@@ -1263,13 +1330,14 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
   // Cached schema + Explorer table hint + keyword-based purchase/vendor view columns
   let schemaContext = await ensureAiSchemaContext(pool);
   schemaContext = await augmentSchemaWithFocusedTables(pool, schemaContext, question, tableHint);
+  const guidedQuestion = `${question}${buildIntentGuidance(question)}`;
 
   let sqlText;
   try {
     sqlText = await nlToSelectSql({
       apiKey: String(apiKey).trim(),
       model,
-      question,
+      question: guidedQuestion,
       schemaCatalog: schemaContext,
     });
   } catch (err) {
@@ -1295,11 +1363,95 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
     return /invalid column name|operand type clash|conversion failed|is incompatible with|cannot convert|ambiguous column name/i.test(String(msg));
   }
 
+  /**
+   * Lightweight semantic guard: detect SQL/question mismatch before execution.
+   * Returns issues that should trigger SQL regeneration.
+   */
+  function semanticSqlIssues(questionText, sqlAttempt) {
+    const q = String(questionText || "").toLowerCase();
+    const s = String(sqlAttempt || "").toLowerCase();
+    const out = [];
+    const has = (re) => re.test(q);
+    const sqlHas = (re) => re.test(s);
+
+    const asksTopProduct = has(/\b(top|highest|best)\b/) && has(/\b(product|products|item|items|sku|article)\b/) && has(/\b(sales|revenue|amount|value)\b/);
+    if (asksTopProduct) {
+      const hasReadableName = sqlHas(/\b(productname|description|articleshortname|itemcode|item_name|stockname)\b/);
+      if (!hasReadableName) {
+        out.push("Top product question should return readable product name, not only ItemId.");
+      }
+    }
+
+    const asksVendorByAmount = has(/\b(vendor|supplier)\b/) && has(/\b(purchase)\b/) && has(/\b(amount|value|cost|net)\b/);
+    if (asksVendorByAmount) {
+      const usesQtyOnly = sqlHas(/sum\s*\(\s*purqty\s*\)/) && !sqlHas(/\b(amount|value|cost|net|amt)\b/);
+      if (usesQtyOnly) {
+        out.push("Vendor purchase amount question is using quantity instead of amount/value column.");
+      }
+    }
+
+    const asksAov = has(/\b(average order value|aov)\b/);
+    if (asksAov) {
+      if (!sqlHas(/\bavg\s*\(/) || !sqlHas(/\binvoiceid\b/)) {
+        out.push("Average order value should average invoice-level totals (InvoiceId-based).");
+      }
+    }
+
+    const asksZeroSalesBranch = has(/\b(branch|branches)\b/) && has(/\b(zero sales|no sales|without sales)\b/);
+    if (asksZeroSalesBranch) {
+      const hasAntiJoinPattern = sqlHas(/\bleft join\b|\bnot exists\b|\bhaving\s+count\s*\(/);
+      if (!hasAntiJoinPattern) {
+        out.push("Zero-sales branches should use branch master with LEFT JOIN/NOT EXISTS anti-join pattern.");
+      }
+    }
+
+    const asksDateScoped = has(/\b(today|yesterday|last\s*\d+\s*days|last\s*7|this month|last month|this year)\b/);
+    if (asksDateScoped) {
+      const hasDatePredicate = sqlHas(/\bwhere\b[\s\S]*\b(invoice|purchase|doc|date|dt)\b/) && sqlHas(/\b(getdate|dateadd|year\s*\(|month\s*\()/);
+      if (!hasDatePredicate) {
+        out.push("Date-scoped question should include a proper SQL Server date predicate.");
+      }
+    }
+
+    return out;
+  }
+
   // Run SQL; on retryable errors, regenerate SQL (up to 3 executions: initial + 2 retries)
   async function runWithAutoRetry(firstSql) {
     let sqlAttempt = firstSql;
     let lastMsg = "";
     for (let attempt = 0; attempt < 3; attempt++) {
+      const semanticIssues = semanticSqlIssues(question, sqlAttempt);
+      if (semanticIssues.length) {
+        lastMsg = `[semantic_mismatch] ${semanticIssues.join(" | ")}`;
+        if (attempt >= 2) {
+          const combined = new Error(
+            `[SQL rejected by semantic guard after 3 attempt(s)] ${lastMsg}\n(First SQL: ${String(firstSql).slice(0, 200)}…)`
+          );
+          combined.originalSql = firstSql;
+          combined.retrySql = sqlAttempt;
+          throw combined;
+        }
+        console.warn("[adaptive] semantic mismatch – auto-retry", attempt + 1, lastMsg.slice(0, 220));
+        const retryQuestion =
+          `${lastMsg}\n` +
+          `Regenerate ONE SELECT only. Match intent exactly. ` +
+          `Use ONLY columns from focused schema. ` +
+          `Original question: ${guidedQuestion}`;
+        try {
+          sqlAttempt = await nlToSelectSql({
+            apiKey: String(apiKey).trim(),
+            model,
+            question: retryQuestion,
+            schemaCatalog: schemaContext,
+          });
+          continue;
+        } catch (genErr) {
+          const combined = new Error(`${lastMsg}\n(Regeneration failed: ${String(genErr.message || genErr)})`);
+          combined.originalSql = firstSql;
+          throw combined;
+        }
+      }
       try {
         const r = await pool.request().query(sqlAttempt);
         return {
@@ -1334,7 +1486,7 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
           `Regenerate ONE SELECT only. Rules: use ONLY column names from the FOCUSED TABLE / schema lists. ` +
           `Never use NetAmount unless listed. For dates use DATEADD(day,N,CAST(GETDATE() AS DATE)) — never subtract integers from dates with "-". ` +
           `For "this week" use InvoiceDt >= DATEADD(day,-7,CAST(GETDATE() AS DATE)) unless the schema shows a better date column. ` +
-          `Original question: ${question}`;
+          `Original question: ${guidedQuestion}`;
         try {
           sqlAttempt = await nlToSelectSql({
             apiKey: String(apiKey).trim(),

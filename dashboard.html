@@ -323,16 +323,16 @@ const KPI_GRADIENTS = ['kpi-blue','kpi-emerald','kpi-amber','kpi-rose'];
 
 /** hint = optional dbo.Table — sent as tableHint so AI gets live columns for the right view */
 const AI_SUGGESTIONS = [
-  { q: "Top 10 products by total sales amount", hint: "dbo.VwAISalesData" },
-  { q: "Sum of net sales grouped by branch", hint: "dbo.VwAISalesData" },
-  { q: "Highest revenue salesperson this month", hint: "dbo.VwAISalesData" },
-  { q: "Today's sales transactions", hint: "dbo.VwAISalesData" },
+  { q: "Top 10 products by total sales amount using readable ProductName (join dbo.VwAISalesData with dbo.VwMstItems on ItemId)", hint: "dbo.VwAISalesData" },
+  { q: "Sum of SaleNetAmount grouped by BranchId", hint: "dbo.VwAISalesData" },
+  { q: "Highest revenue salesperson this month by SaleNetAmount", hint: "dbo.VwAISalesData" },
+  { q: "Today's sales transactions with InvoiceNo, InvoiceDt, ItemId, Quantity, SaleNetAmount", hint: "dbo.VwAISalesData" },
   { q: "Low stock items — quantity less than 10", hint: "dbo.VwAIStockData" },
-  { q: "Top 20 customers by purchase value", hint: "dbo.VwAISalesData" },
-  { q: "Monthly sales trend — last 6 months", hint: "dbo.VwAISalesData" },
+  { q: "Top 20 customers by total SaleNetAmount", hint: "dbo.VwAISalesData" },
+  { q: "Monthly sales trend for the last 6 months by InvoiceDt", hint: "dbo.VwAISalesData" },
   { q: "Branches with zero sales in the last 7 days", hint: "dbo.VwAIBranch" },
-  { q: "Purchase report — top 10 vendors", hint: "dbo.VW_MB_POWERBI_PUR_REPORT" },
-  { q: "Average order value by branch", hint: "dbo.VwAISalesData" },
+  { q: "Top 10 vendors by purchase amount from purchase report (use amount/value column, not quantity)", hint: "dbo.VW_MB_POWERBI_PUR_REPORT" },
+  { q: "Average order value by branch using SaleNetAmount per InvoiceId", hint: "dbo.VwAISalesData" },
 ];
 
 const ROLE_COLORS = {
