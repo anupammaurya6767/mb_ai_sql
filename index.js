@@ -686,6 +686,62 @@ app.post("/api/auth/login", (req, res) => {
 });
 
 /**
+ * POST /api/auth/google
+ * Body: { credential: <google_id_token from GIS> }
+ * Verifies the Google ID token, checks the email against users-config, returns a JWT session.
+ * This lets users log in with "Sign in with Google" — no password required.
+ */
+app.post("/api/auth/google", async (req, res) => {
+  if (!rbac.rbacEnabled()) {
+    return res.status(403).json({
+      error: "rbac_disabled",
+      message: "Set RBAC_ENABLED=1 on the server to use dashboard login.",
+    });
+  }
+  const credential = String(req.body?.credential || "").trim();
+  if (!credential) {
+    return res.status(400).json({ error: "missing_credential", message: "Google credential token is required." });
+  }
+
+  let tokenInfo;
+  try {
+    // Verify id_token using Google's public endpoint (no extra library needed)
+    const verifyRes = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
+    );
+    tokenInfo = await verifyRes.json();
+    if (!verifyRes.ok || !tokenInfo.email) {
+      return res.status(401).json({ error: "invalid_google_token", message: "Could not verify Google identity." });
+    }
+  } catch (err) {
+    console.error("[auth/google] verification failed:", err);
+    return res.status(502).json({ error: "google_verify_failed", message: "Could not reach Google to verify login." });
+  }
+
+  const email = String(tokenInfo.email || "").trim().toLowerCase();
+  const cfg = rbac.getUsersConfig();
+  const userEntry = (cfg?.users || []).find(
+    (u) => String(u.email || "").trim().toLowerCase() === email
+  );
+
+  if (!userEntry) {
+    return res.status(401).json({
+      error: "unknown_user",
+      message: "This Google account (" + email + ") is not registered. Ask your admin to add you.",
+    });
+  }
+
+  const roleDef  = cfg.roles?.[userEntry.role];
+  const features = roleDef?.features || [];
+  const datasets = roleDef?.datasets || "*";
+  const name     = userEntry.name || tokenInfo.name || tokenInfo.email;
+
+  const token = auth.generateToken({ email: userEntry.email, role: userEntry.role, name, features, datasets });
+
+  res.json({ token, email: userEntry.email, role: userEntry.role, name, features, firstRun: false });
+});
+
+/**
  * POST /api/auth/change-password
  * Requires valid Bearer JWT.
  * Body: { currentPassword: string, newPassword: string }

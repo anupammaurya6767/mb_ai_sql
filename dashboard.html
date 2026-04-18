@@ -223,15 +223,22 @@ const DRIVE_OAUTH_PRIMARY_ORIGIN = "https://mb-ai-sql-v8wk.onrender.com";
 
 function driveOAuthConsoleHintHtml() {
   const o = typeof window !== "undefined" ? window.location.origin : DRIVE_OAUTH_PRIMARY_ORIGIN;
+  const page =
+    typeof window !== "undefined" && window.location.href
+      ? window.location.href.replace(/#.*$/, "")
+      : o + "/dashboard.html";
   return (
-    "Google Cloud Console → APIs & Services → Credentials → your Web client (this Client ID):\n\n" +
+    "Google Cloud Console → Credentials (or Google Auth Platform → Clients) → this Web client ID:\n\n" +
     "1) Authorised JavaScript origins — must include exactly:\n   " + o + "\n\n" +
-    "2) Authorised redirect URIs — add each line separately:\n" +
+    "2) Authorised redirect URIs — add EACH as its own row (Google is strict; copy/paste):\n" +
     "   postmessage\n" +
     "   " + o + "\n" +
-    "   " + o + "/\n\n" +
-    "3) Save, wait 1–2 minutes, hard-refresh this page.\n\n" +
-    "You must open this app at the same origin you registered (e.g. " + DRIVE_OAUTH_PRIMARY_ORIGIN + "/dashboard.html)."
+    "   " + o + "/\n" +
+    "   " + page + "\n\n" +
+    "3) OAuth consent screen → Authorised domains → add: onrender.com (required for apps on Render).\n\n" +
+    "4) Save, wait 5–15 minutes, try again in a private window.\n\n" +
+    "If it still fails: on the Google error page click \"Error details\" and find redirect_uri=... in the URL — " +
+    "add that EXACT value as another Authorised redirect URI."
   );
 }
 
@@ -276,6 +283,7 @@ async function getDriveAccessToken() {
     const client = gis.initTokenClient({
       client_id: clientId,
       scope: "https://www.googleapis.com/auth/drive.file",
+      ux_mode: "popup",  // Always use popup — prevents redirect fallback (redirect_uri_mismatch)
       error_callback: (err) => {
         console.error("[Drive OAuth] GIS error:", err);
       },
@@ -1411,116 +1419,159 @@ function HomePanel({ auth, onNavigate }) {
 }
 
 /* ═══════════════════════════════════════════════
-   LOGIN PAGE
+   LOGIN PAGE  — clean, simple, multi-device
 ═══════════════════════════════════════════════ */
 function LoginPage({ onLogin }) {
-  const [email, setEmail]     = useState("");
-  const [password, setPassword] = useState("");
-  const [apiKey, setApiKey]   = useState(() => localStorage.getItem("erp_api_key") || "");
-  const [loading, setLoading] = useState(false);
-  const [error, setError]     = useState("");
-  const [showPwd, setShowPwd] = useState(false);
+  const [email,          setEmail]          = useState("");
+  const [password,       setPassword]       = useState("");
+  const [loading,        setLoading]        = useState(false);
+  const [googleLoading,  setGoogleLoading]  = useState(false);
+  const [error,          setError]          = useState("");
+  const [showPwd,        setShowPwd]        = useState(false);
+  const [showEmailForm,  setShowEmailForm]  = useState(false);
+  const googleBtnRef = useRef(null);
 
-  async function handleLogin(e) {
-    e.preventDefault();
-    setError(""); setLoading(true);
+  // Mount the official Google Sign-In button once GIS is ready
+  useEffect(() => {
+    function initGoogleBtn() {
+      const gId = window.google?.accounts?.id;
+      if (!gId || !googleBtnRef.current) return;
+      gId.initialize({
+        client_id: DEFAULT_DRIVE_CLIENT_ID,
+        callback:  handleGoogleCredential,
+        auto_select: false,
+        cancel_on_tap_outside: true,
+      });
+      gId.renderButton(googleBtnRef.current, {
+        theme:  "outline",
+        size:   "large",
+        text:   "signin_with",
+        shape:  "rectangular",
+        width:  googleBtnRef.current.getBoundingClientRect().width || 320,
+        logo_alignment: "left",
+      });
+    }
+    if (window.google?.accounts?.id) {
+      initGoogleBtn();
+    } else {
+      // GIS loads async — poll until available
+      const t = setInterval(() => {
+        if (window.google?.accounts?.id) { clearInterval(t); initGoogleBtn(); }
+      }, 150);
+      setTimeout(() => clearInterval(t), 12000);
+    }
+  }, []);
+
+  // Called by GIS when user picks a Google account
+  async function handleGoogleCredential(response) {
+    if (!response?.credential) { setError("Google sign-in was cancelled."); return; }
+    setError(""); setGoogleLoading(true);
     try {
-      if (apiKey.trim()) localStorage.setItem("erp_api_key", apiKey.trim());
-      else localStorage.removeItem("erp_api_key");
+      const data = await apiFetch("/api/auth/google", { method: "POST", body: { credential: response.credential } });
+      const session = { token: data.token, email: data.email, role: data.role, name: data.name, features: data.features, firstRun: false };
+      saveAuth(session); onLogin(session);
+    } catch (err) {
+      const code = err.data?.error;
+      let msg = err.message || "Google sign-in failed.";
+      if (code === "unknown_user") msg = "This Google account is not registered in the ERP system. Ask your admin to add your email.";
+      else if (code === "rbac_disabled") msg = "Server login is not enabled. Ask the admin to set RBAC_ENABLED=1 on Render.";
+      setError(msg);
+    } finally { setGoogleLoading(false); }
+  }
+
+  // Fallback email + password login
+  async function handleEmailLogin(e) {
+    e.preventDefault(); setError(""); setLoading(true);
+    try {
       const data = await apiFetch("/api/auth/login", { method: "POST", body: { email, password } });
       const session = { token: data.token, email: data.email, role: data.role, name: data.name, features: data.features, firstRun: data.firstRun };
-      saveAuth(session);
-      onLogin(session);
+      saveAuth(session); onLogin(session);
     } catch (err) {
       const code = err.data?.error;
       let hint = "";
-      if ((err.message || "").includes("X-User-Email")) hint = " Redeploy the latest server code on Render.";
-      else if (code === "unknown_user") hint = " This email isn't in the user list. Ask an admin to add you.";
-      else if (code === "wrong_password") hint = " Use the password your admin set, or Admin@1234 if no password was set yet.";
+      if (code === "unknown_user")  hint = " This email isn't in the user list. Ask an admin to add you.";
+      else if (code === "wrong_password") hint = " Wrong password. Default is Admin@1234 if no password has been set.";
       setError((err.message || "Login failed.") + hint);
     } finally { setLoading(false); }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4" style={{background:'linear-gradient(135deg,#0a0918 0%,#1a1040 35%,#2d1b6b 65%,#0f0c2e 100%)'}}>
-      {/* Decorative blobs */}
-      <div style={{position:'fixed',top:'8%',left:'8%',width:500,height:500,background:'radial-gradient(circle,rgba(99,102,241,0.18),transparent 70%)',borderRadius:'50%',pointerEvents:'none'}}/>
-      <div style={{position:'fixed',bottom:'8%',right:'8%',width:420,height:420,background:'radial-gradient(circle,rgba(139,92,246,0.15),transparent 70%)',borderRadius:'50%',pointerEvents:'none'}}/>
-      <div style={{position:'fixed',top:'50%',left:'50%',transform:'translate(-50%,-50%)',width:600,height:600,background:'radial-gradient(circle,rgba(79,70,229,0.06),transparent 70%)',borderRadius:'50%',pointerEvents:'none'}}/>
+    <div className="min-h-screen flex flex-col items-center justify-center p-4"
+      style={{background:'linear-gradient(160deg,#f1f5f9 0%,#e8edf5 100%)'}}>
 
-      <div className="w-full max-w-sm fade-in" style={{position:'relative',zIndex:1}}>
-        {/* Card */}
-        <div className="rounded-2xl p-8" style={{background:'rgba(255,255,255,0.04)',backdropFilter:'blur(24px)',border:'1px solid rgba(255,255,255,0.1)',boxShadow:'0 40px 80px rgba(0,0,0,0.5), 0 0 0 1px rgba(139,92,246,0.1)'}}>
-          {/* Logo */}
-          <div className="flex items-center gap-3 mb-8">
-            <div className="w-12 h-12 rounded-2xl flex items-center justify-center text-white font-black text-xl flex-shrink-0"
-              style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)',boxShadow:'0 6px 20px rgba(99,102,241,0.5), 0 0 0 1px rgba(255,255,255,0.1)'}}>✦</div>
-            <div>
-              <h1 className="font-black text-white text-base leading-tight tracking-tight">Smart ERP Dashboard</h1>
-              <p className="text-xs" style={{color:'rgba(199,210,254,0.5)'}}>Business Intelligence · Data Portal</p>
+      <div className="w-full max-w-sm fade-in">
+        {/* Logo / header */}
+        <div className="text-center mb-7">
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl mb-3"
+            style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)',boxShadow:'0 6px 20px rgba(99,102,241,0.3)'}}>
+            <span className="text-white font-black text-2xl leading-none">✦</span>
+          </div>
+          <h1 className="text-2xl font-black text-slate-800 tracking-tight">Smart ERP</h1>
+          <p className="text-sm text-slate-500 mt-1">Business Intelligence Dashboard</p>
+        </div>
+
+        {/* Login card */}
+        <div className="bg-white rounded-2xl border border-slate-200 p-7"
+          style={{boxShadow:'0 4px 24px rgba(0,0,0,0.07)'}}>
+
+          <p className="text-sm font-semibold text-slate-600 mb-5 text-center">Sign in to your account</p>
+
+          {/* ── Primary: Sign in with Google ── */}
+          <div ref={googleBtnRef} className="w-full flex justify-center min-h-[44px]" />
+          {googleLoading && (
+            <div className="flex items-center justify-center gap-2 mt-3 text-sm text-slate-500">
+              <Spinner size={14} /><span>Verifying with Google…</span>
             </div>
+          )}
+
+          {/* Divider */}
+          <div className="flex items-center gap-3 my-5">
+            <div className="flex-1 h-px bg-slate-200"/>
+            <button type="button" onClick={() => setShowEmailForm(v => !v)}
+              className="text-xs text-slate-400 hover:text-indigo-600 transition-colors whitespace-nowrap cursor-pointer">
+              {showEmailForm ? "hide" : "or sign in with email"}
+            </button>
+            <div className="flex-1 h-px bg-slate-200"/>
           </div>
 
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">Email address</label>
-              <input type="email" value={email} onChange={e => setEmail(e.target.value)} required autoFocus autoComplete="email"
-                className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none transition-all text-white placeholder-slate-500"
-                style={{background:'rgba(255,255,255,0.07)',border:'1px solid rgba(255,255,255,0.12)'}}
-                placeholder="you@company.com"
-                onFocus={e => e.target.style.borderColor='rgba(99,102,241,0.7)'}
-                onBlur={e => e.target.style.borderColor='rgba(255,255,255,0.12)'}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">Server API key <span className="font-normal text-slate-500">(optional)</span></label>
-              <input type="password" value={apiKey} onChange={e => setApiKey(e.target.value)} autoComplete="off"
-                className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none transition-all text-white placeholder-slate-500"
-                style={{background:'rgba(255,255,255,0.07)',border:'1px solid rgba(255,255,255,0.12)'}}
-                placeholder="Only if Render has API_KEY set"
-                onFocus={e => e.target.style.borderColor='rgba(99,102,241,0.7)'}
-                onBlur={e => e.target.style.borderColor='rgba(255,255,255,0.12)'}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">Password</label>
-              <div className="relative">
-                <input type={showPwd ? "text" : "password"} value={password} onChange={e => setPassword(e.target.value)} required autoComplete="current-password"
-                  className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none transition-all text-white placeholder-slate-500 pr-14"
-                  style={{background:'rgba(255,255,255,0.07)',border:'1px solid rgba(255,255,255,0.12)'}}
-                  placeholder="••••••••"
-                  onFocus={e => e.target.style.borderColor='rgba(99,102,241,0.7)'}
-                  onBlur={e => e.target.style.borderColor='rgba(255,255,255,0.12)'}
-                />
-                <button type="button" onClick={() => setShowPwd(!showPwd)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-200 transition-colors">
-                  {showPwd ? "Hide" : "Show"}
-                </button>
+          {/* ── Secondary: Email + Password (collapsed by default) ── */}
+          {showEmailForm && (
+            <form onSubmit={handleEmailLogin} className="space-y-3 fade-in">
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5">Email address</label>
+                <input type="email" value={email} onChange={e => setEmail(e.target.value)} required autoFocus autoComplete="email"
+                  className="input-base" placeholder="you@company.com"/>
               </div>
-            </div>
-
-            {error && (
-              <div className="rounded-xl px-3 py-2.5 text-xs text-red-300 flex items-start gap-2"
-                style={{background:'rgba(239,68,68,0.12)',border:'1px solid rgba(239,68,68,0.3)'}}>
-                <span className="flex-shrink-0">⛔</span><span>{error}</span>
-                <button onClick={() => setError("")} className="ml-auto opacity-60 hover:opacity-100">✕</button>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5">Password</label>
+                <div className="relative">
+                  <input type={showPwd?"text":"password"} value={password} onChange={e => setPassword(e.target.value)} required
+                    autoComplete="current-password" className="input-base pr-14" placeholder="••••••••"/>
+                  <button type="button" onClick={() => setShowPwd(v=>!v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600 transition-colors">
+                    {showPwd?"Hide":"Show"}
+                  </button>
+                </div>
               </div>
-            )}
+              <button type="submit" disabled={loading} className="btn-primary w-full justify-center">
+                {loading ? <><Spinner size={14} color="white"/><span>Signing in…</span></> : "Sign in with email"}
+              </button>
+            </form>
+          )}
 
-            <button type="submit" disabled={loading}
-              className="w-full text-white font-semibold py-2.5 rounded-xl text-sm flex items-center justify-center gap-2 transition-all mt-2"
-              style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)',boxShadow:loading?'none':'0 4px 16px rgba(99,102,241,0.4)'}}
-              onMouseEnter={e => { if(!loading) e.target.style.transform='translateY(-1px)'; }}
-              onMouseLeave={e => { e.target.style.transform=''; }}>
-              {loading ? <><Spinner size={14} color="white"/><span>Signing in…</span></> : "Sign in →"}
-            </button>
-          </form>
-
-          <p className="text-center text-xs text-slate-500 mt-6 leading-relaxed">
-            No password set yet? Default: <code className="text-slate-300 bg-white/10 px-1.5 py-0.5 rounded">Admin@1234</code><br/>
-            Set <code className="text-slate-300">ADMIN_DEFAULT_PASSWORD</code> on Render to change it.
-          </p>
+          {/* Error message */}
+          {error && (
+            <div className="mt-4 rounded-xl px-3 py-2.5 text-xs text-red-700 flex items-start gap-2 bg-red-50 border border-red-200">
+              <span className="flex-shrink-0 mt-0.5">⚠️</span>
+              <span className="flex-1">{error}</span>
+              <button onClick={() => setError("")} className="opacity-50 hover:opacity-100 flex-shrink-0">✕</button>
+            </div>
+          )}
         </div>
+
+        <p className="text-center text-xs text-slate-400 mt-5 leading-relaxed">
+          Smart ERP · Secure business intelligence
+        </p>
       </div>
     </div>
   );
@@ -2510,8 +2561,8 @@ function SettingsPanel({ auth }) {
                 <li>Credentials → your OAuth 2.0 Client ID → type <strong>Web application</strong><br/>
                   <span className="ml-4 text-slate-500 block mt-1">Authorised JavaScript origins (scheme + host only):</span>
                   <code className="block ml-6 mt-0.5 bg-slate-200 px-2 py-1 rounded font-mono text-[11px] w-fit">{DRIVE_OAUTH_PRIMARY_ORIGIN}</code>
-                  <span className="ml-4 text-slate-500 block mt-2">Authorised redirect URIs — add <strong>three</strong> separate entries (copy each line):</span>
-                  <code className="block ml-6 mt-1 bg-slate-200 px-2 py-1 rounded font-mono text-[11px] whitespace-pre">postmessage{"\n"}{DRIVE_OAUTH_PRIMARY_ORIGIN}{"\n"}{DRIVE_OAUTH_PRIMARY_ORIGIN + "/"}</code>
+                  <span className="ml-4 text-slate-500 block mt-2">Authorised redirect URIs — add <strong>four</strong> separate entries (copy each line):</span>
+                  <code className="block ml-6 mt-1 bg-slate-200 px-2 py-1 rounded font-mono text-[11px] whitespace-pre">postmessage{"\n"}{DRIVE_OAUTH_PRIMARY_ORIGIN}{"\n"}{DRIVE_OAUTH_PRIMARY_ORIGIN + "/"}{"\n"}{DRIVE_OAUTH_PRIMARY_ORIGIN + "/dashboard.html"}</code>
                 </li>
                 <li>OAuth consent screen → <strong>Publish App</strong> (so all team members can sign in)</li>
                 <li>Client ID is embedded in this dashboard by default — only paste below to use a different OAuth client</li>
