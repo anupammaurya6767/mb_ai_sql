@@ -193,8 +193,7 @@ function getApiKey()  { return String(localStorage.getItem("erp_api_key") || "")
    GOOGLE DRIVE — per-user OAuth (saves to the LOGGED-IN user's Drive)
    ─────────────────────────────────────────────────────────────────
    HOW IT WORKS:
-   • Admin registers ONE Google OAuth Client ID in Google Cloud Console.
-   • Admin sets it once in Settings (stored in localStorage).
+   • Developer registers ONE Google OAuth Web Client in Google Cloud Console (same Client ID as DEFAULT_DRIVE_CLIENT_ID in this file).
    • When any Manager/Viewer clicks "☁ Drive", a Google popup appears
      asking them to sign into THEIR OWN Google account.
    • The file uploads directly to THEIR personal Google Drive.
@@ -207,15 +206,13 @@ function getApiKey()  { return String(localStorage.getItem("erp_api_key") || "")
       • Authorised JavaScript origins:  https://mb-ai-sql-v8wk.onrender.com
         (add localhost:3000 too if testing locally)
       • Authorised redirect URIs: add postmessage + your site URL (see Settings checklist)
-   3. Copy the Client ID (ends in .apps.googleusercontent.com)
-   4. Optional: paste in Settings → Google Drive to override the embedded default
+   3. That Web client's ID must match DEFAULT_DRIVE_CLIENT_ID in this file.
 ═══════════════════════════════════════════════════════════════════ */
 
-const DRIVE_CLIENT_ID_KEY = "erp_drive_client_id";
 const DRIVE_FOLDER_ID_KEY = "erp_drive_folder_id";
 const DRIVE_TOKEN_KEY     = "erp_drive_token_v2";
 
-/** Production OAuth Web Client ID — per-user Drive saves use whoever signs in. Override via Settings for staging. */
+/** Production OAuth Web Client ID — fixed in code (no localStorage override). */
 const DEFAULT_DRIVE_CLIENT_ID = "490832069323-2igt8q9cadivi72t9k85vlc8pg6auocj.apps.googleusercontent.com";
 
 /** Shown in OAuth error hints — must match an Authorised JavaScript origin in Cloud Console. */
@@ -243,8 +240,7 @@ function driveOAuthConsoleHintHtml() {
 }
 
 function getDriveClientId() {
-  const stored = String(localStorage.getItem(DRIVE_CLIENT_ID_KEY) || "").trim();
-  return stored || DEFAULT_DRIVE_CLIENT_ID;
+  return DEFAULT_DRIVE_CLIENT_ID;
 }
 function getDriveFolderId() { return String(localStorage.getItem(DRIVE_FOLDER_ID_KEY) || "").trim(); }
 
@@ -261,20 +257,13 @@ function _isDriveTokenValid(t) {
 /**
  * Returns a valid Google OAuth access token for the current user.
  * Opens a Google sign-in popup if needed (first time or token expired).
- * Uses the Client ID set by the admin in Settings.
+ * Uses DEFAULT_DRIVE_CLIENT_ID (must match Google Cloud Web client).
  */
 async function getDriveAccessToken() {
   const existing = _loadDriveToken();
   if (_isDriveTokenValid(existing)) return existing.access_token;
 
   const clientId = getDriveClientId();
-  if (!clientId) {
-    throw new Error(
-      "Google Drive is not configured yet.\n\n" +
-      "Ask your admin to set the Google OAuth Client ID in:\n" +
-      "Dashboard → Settings → Google Drive → Client ID"
-    );
-  }
 
   const gis = window.google?.accounts?.oauth2;
   if (!gis) throw new Error("Google Identity Services failed to load. Please refresh.");
@@ -351,9 +340,6 @@ async function uploadBlobToDrive({ blob, filename, mimeType, folderId }) {
   }
   return data; // { id, name, webViewLink }
 }
-
-// Check if the Drive Client ID has been configured
-function isDriveReady() { return !!getDriveClientId(); }
 
 
 const CHART_COLORS = ['#6366f1','#10b981','#f59e0b','#ef4444','#8b5cf6','#06b6d4','#f97316','#84cc16','#ec4899','#14b8a6'];
@@ -1135,14 +1121,9 @@ function CopyBtn({ text }) {
 /* ── Drive CSV button ── saves to the SIGNED-IN user's own Google Drive */
 function DriveSaveBtn({ buildBlob, filename, mimeType, folderId, label }) {
   const [saving, setSaving] = useState(false);
-  const notReady = !isDriveReady();
 
   const save = async () => {
     if (saving) return;
-    if (notReady) {
-      alert("Google Drive is not set up yet.\n\nAdmin: go to Settings → Google Drive → paste the OAuth Client ID.");
-      return;
-    }
     setSaving(true);
     try {
       const blob = await buildBlob();
@@ -1160,8 +1141,8 @@ function DriveSaveBtn({ buildBlob, filename, mimeType, folderId, label }) {
     <button
       onClick={save}
       disabled={saving}
-      className={`btn-ghost text-xs px-3 py-1.5 ${notReady ? "opacity-50" : ""}`}
-      title={notReady ? "Admin must configure Google Drive Client ID in Settings" : "Save to your own Google Drive — you will be asked to sign in"}
+      className="btn-ghost text-xs px-3 py-1.5"
+      title="Save to your own Google Drive — you will be asked to sign in" 
     >
       {saving
         ? <><span className="spin inline-block border-2 border-slate-200 rounded-full" style={{width:11,height:11,borderTopColor:'#6366f1',marginRight:4}}/> Saving…</>
@@ -1173,14 +1154,9 @@ function DriveSaveBtn({ buildBlob, filename, mimeType, folderId, label }) {
 /* ── Drive Excel button ── saves .xlsx to the SIGNED-IN user's own Google Drive */
 function DriveXLSXBtn({ rows, filename = "export.xlsx", sheetName = "Data", folderId }) {
   const [saving, setSaving] = useState(false);
-  const notReady = !isDriveReady();
 
   const save = async () => {
     if (saving || !rows?.length) return;
-    if (notReady) {
-      alert("Google Drive is not set up yet.\n\nAdmin: go to Settings → Google Drive → paste the OAuth Client ID.");
-      return;
-    }
     setSaving(true);
     try {
       const XLSX = window.XLSX;
@@ -1204,8 +1180,8 @@ function DriveXLSXBtn({ rows, filename = "export.xlsx", sheetName = "Data", fold
     <button
       onClick={save}
       disabled={saving || !rows?.length}
-      className={`btn-ghost text-xs px-3 py-1.5 ${notReady ? "opacity-50" : ""}`}
-      title={notReady ? "Admin must configure Google Drive Client ID in Settings" : "Save Excel to your own Google Drive — you will be asked to sign in"}
+      className="btn-ghost text-xs px-3 py-1.5"
+      title="Save Excel to your own Google Drive — you will be asked to sign in" 
     >
       {saving
         ? <><span className="spin inline-block border-2 border-slate-200 rounded-full" style={{width:11,height:11,borderTopColor:'#6366f1',marginRight:4}}/> Saving…</>
@@ -2448,7 +2424,6 @@ function ResetPwdModal({ email, onConfirm, onClose }) {
 ═══════════════════════════════════════════════ */
 function SettingsPanel({ auth }) {
   const [apiUrl,        setApiUrl]        = useState(getApiBase());
-  const [driveClientId, setDriveClientId] = useState(getDriveClientId());
   const [driveFolderId, setDriveFolderId] = useState(getDriveFolderId());
   const [saved,         setSaved]         = useState(false);
   const [testStatus,    setTestStatus]    = useState(null); // null | "testing" | "ok" | error string
@@ -2458,11 +2433,7 @@ function SettingsPanel({ auth }) {
 
   function save() {
     localStorage.setItem("erp_api_base", apiUrl.trim().replace(/\/+$/, ""));
-    const cid = driveClientId.trim();
-    if (cid) localStorage.setItem(DRIVE_CLIENT_ID_KEY, cid);
-    else localStorage.removeItem(DRIVE_CLIENT_ID_KEY);
     localStorage.setItem(DRIVE_FOLDER_ID_KEY, driveFolderId.trim());
-    setDriveClientId(getDriveClientId());
     setSaved(true);
     setTestStatus(null);
     setTimeout(() => setSaved(false), 2500);
@@ -2479,7 +2450,7 @@ function SettingsPanel({ auth }) {
     }
   }
 
-  const driveReady = !!driveClientId.trim();
+  const driveReady = true;
 
   return (
     <div className="space-y-5">
@@ -2564,21 +2535,17 @@ function SettingsPanel({ auth }) {
                   <code className="block ml-6 mt-1 bg-slate-200 px-2 py-1 rounded font-mono text-[11px] whitespace-pre">postmessage{"\n"}{DRIVE_OAUTH_PRIMARY_ORIGIN}{"\n"}{DRIVE_OAUTH_PRIMARY_ORIGIN + "/"}{"\n"}{DRIVE_OAUTH_PRIMARY_ORIGIN + "/dashboard.html"}</code>
                 </li>
                 <li>OAuth consent screen → <strong>Publish App</strong> (so all team members can sign in)</li>
-                <li>Client ID is embedded in this dashboard by default — only paste below to use a different OAuth client</li>
+                <li>OAuth Web Client ID is fixed in this file — it must be the same client you configure in Google Cloud.</li>
               </ol>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-500 mb-1.5">
-                Google OAuth Client ID <span className="font-normal text-slate-400">(optional override — leave as-is for default)</span>
+                Google OAuth Client ID <span className="font-normal text-slate-400">(fixed in app — matches Google Cloud Web client)</span>
               </label>
-              <input
-                type="text"
-                value={driveClientId}
-                onChange={e => setDriveClientId(e.target.value)}
-                placeholder={DEFAULT_DRIVE_CLIENT_ID}
-                className="input-base font-mono text-xs"
-              />
+              <div className="input-base font-mono text-[11px] bg-slate-50 text-slate-600 cursor-default select-all break-all">
+                {DEFAULT_DRIVE_CLIENT_ID}
+              </div>
             </div>
 
             <div>
