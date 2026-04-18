@@ -206,7 +206,7 @@ function getApiKey()  { return String(localStorage.getItem("erp_api_key") || "")
       • Application type: Web application
       • Authorised JavaScript origins:  https://mb-ai-sql-v8wk.onrender.com
         (add localhost:3000 too if testing locally)
-      • Leave Authorised redirect URIs EMPTY (not needed for popup flow)
+      • Authorised redirect URIs: add postmessage + your site URL (see Settings checklist)
    3. Copy the Client ID (ends in .apps.googleusercontent.com)
    4. Optional: paste in Settings → Google Drive to override the embedded default
 ═══════════════════════════════════════════════════════════════════ */
@@ -217,6 +217,23 @@ const DRIVE_TOKEN_KEY     = "erp_drive_token_v2";
 
 /** Production OAuth Web Client ID — per-user Drive saves use whoever signs in. Override via Settings for staging. */
 const DEFAULT_DRIVE_CLIENT_ID = "490832069323-2igt8q9cadivi72t9k85vlc8pg6auocj.apps.googleusercontent.com";
+
+/** Shown in OAuth error hints — must match an Authorised JavaScript origin in Cloud Console. */
+const DRIVE_OAUTH_PRIMARY_ORIGIN = "https://mb-ai-sql-v8wk.onrender.com";
+
+function driveOAuthConsoleHintHtml() {
+  const o = typeof window !== "undefined" ? window.location.origin : DRIVE_OAUTH_PRIMARY_ORIGIN;
+  return (
+    "Google Cloud Console → APIs & Services → Credentials → your Web client (this Client ID):\n\n" +
+    "1) Authorised JavaScript origins — must include exactly:\n   " + o + "\n\n" +
+    "2) Authorised redirect URIs — add each line separately:\n" +
+    "   postmessage\n" +
+    "   " + o + "\n" +
+    "   " + o + "/\n\n" +
+    "3) Save, wait 1–2 minutes, hard-refresh this page.\n\n" +
+    "You must open this app at the same origin you registered (e.g. " + DRIVE_OAUTH_PRIMARY_ORIGIN + "/dashboard.html)."
+  );
+}
 
 function getDriveClientId() {
   const stored = String(localStorage.getItem(DRIVE_CLIENT_ID_KEY) || "").trim();
@@ -259,9 +276,17 @@ async function getDriveAccessToken() {
     const client = gis.initTokenClient({
       client_id: clientId,
       scope: "https://www.googleapis.com/auth/drive.file",
+      error_callback: (err) => {
+        console.error("[Drive OAuth] GIS error:", err);
+      },
       callback: (resp) => {
         if (!resp || resp.error) {
-          return reject(new Error(resp?.error_description || resp?.error || "Google sign-in was cancelled or failed."));
+          const code = resp?.error;
+          let msg = resp?.error_description || resp?.error || "Google sign-in was cancelled or failed.";
+          if (code === "redirect_uri_mismatch" || /redirect_uri/i.test(String(msg))) {
+            msg = "Error 400: redirect_uri_mismatch\n\n" + driveOAuthConsoleHintHtml();
+          }
+          return reject(new Error(msg));
         }
         const expiresAt = Date.now() + (Number(resp.expires_in || 3600) * 1000);
         _saveDriveToken({ access_token: resp.access_token, expires_at: expiresAt });
@@ -2473,7 +2498,7 @@ function SettingsPanel({ auth }) {
                   </div>
                 </div>
                 <p className="text-[10px] text-amber-600">
-                  Note: "redirect_uri_mismatch" in this context is Google's misleading error for "user not allowed in testing mode" — your Client ID and origin are correct.
+                  If you see <strong>redirect_uri_mismatch</strong>: add the exact JavaScript origins and redirect URIs listed in the checklist below (especially <code className="bg-amber-100 px-0.5 rounded">postmessage</code>). That is different from &quot;Testing&quot; / test users.
                 </p>
               </div>
             )}
@@ -2482,9 +2507,11 @@ function SettingsPanel({ auth }) {
               <p className="font-bold text-slate-800">Initial setup checklist:</p>
               <ol className="list-decimal list-inside space-y-1.5 text-slate-600">
                 <li>Google Cloud Console → APIs &amp; Services → Library → Enable <strong>Google Drive API</strong> ✓</li>
-                <li>Credentials → Create → OAuth 2.0 Client ID → Web application<br/>
-                  <span className="ml-4 text-slate-500">Authorised JavaScript origins: <code className="bg-slate-200 px-1 rounded font-mono">https://mb-ai-sql-v8wk.onrender.com</code></span><br/>
-                  <span className="ml-4 text-slate-500">Authorised redirect URIs: <em>leave empty</em></span>
+                <li>Credentials → your OAuth 2.0 Client ID → type <strong>Web application</strong><br/>
+                  <span className="ml-4 text-slate-500 block mt-1">Authorised JavaScript origins (scheme + host only):</span>
+                  <code className="block ml-6 mt-0.5 bg-slate-200 px-2 py-1 rounded font-mono text-[11px] w-fit">{DRIVE_OAUTH_PRIMARY_ORIGIN}</code>
+                  <span className="ml-4 text-slate-500 block mt-2">Authorised redirect URIs — add <strong>three</strong> separate entries (copy each line):</span>
+                  <code className="block ml-6 mt-1 bg-slate-200 px-2 py-1 rounded font-mono text-[11px] whitespace-pre">postmessage{"\n"}{DRIVE_OAUTH_PRIMARY_ORIGIN}{"\n"}{DRIVE_OAUTH_PRIMARY_ORIGIN + "/"}</code>
                 </li>
                 <li>OAuth consent screen → <strong>Publish App</strong> (so all team members can sign in)</li>
                 <li>Client ID is embedded in this dashboard by default — only paste below to use a different OAuth client</li>
@@ -2537,10 +2564,9 @@ function SettingsPanel({ auth }) {
                 <p className="font-semibold">❌ Connection failed:</p>
                 <p>{testStatus}</p>
                 {(testStatus.includes("redirect_uri_mismatch") || testStatus.includes("invalid_client") || testStatus.includes("invalid")) && (
-                  <p className="text-red-600">
-                    Fix: In Google Cloud Console → Credentials → your OAuth Client ID → make sure
-                    <strong> https://mb-ai-sql-v8wk.onrender.com</strong> is in "Authorised JavaScript origins" (not redirect URIs).
-                  </p>
+                  <div className="text-red-700 space-y-1 whitespace-pre-wrap font-mono text-[10px] leading-relaxed bg-white/80 rounded-lg p-2 border border-red-100">
+                    {driveOAuthConsoleHintHtml()}
+                  </div>
                 )}
               </div>
             )}
