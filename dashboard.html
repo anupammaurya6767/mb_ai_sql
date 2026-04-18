@@ -283,7 +283,6 @@ async function getDriveAccessToken() {
     const client = gis.initTokenClient({
       client_id: clientId,
       scope: "https://www.googleapis.com/auth/drive.file",
-      ux_mode: "popup",  // Always use popup — prevents redirect fallback (redirect_uri_mismatch)
       error_callback: (err) => {
         console.error("[Drive OAuth] GIS error:", err);
       },
@@ -2929,4 +2928,3 @@ ReactDOM.render(<App />, document.getElementById("root"));
 </script>
 </body>
 </html>
-                                                
