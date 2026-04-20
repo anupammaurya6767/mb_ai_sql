@@ -61,18 +61,21 @@ function assertSafeSelectSql(sqlRaw) {
   const hasTopParens = /\bTOP\s*\(\s*(\d+)\s*\)/i.exec(s);
   const hasTopBare = !hasTopParens && /\bTOP\s+(\d+)\b/i.exec(s);
   const topMatch = hasTopParens || hasTopBare;
-  if (!topMatch) {
-    const e = new Error("SQL must include TOP (N) or TOP N with N between 1 and 500");
-    e.status = 400;
-    e.code = "invalid_sql";
-    throw e;
-  }
-  const n = parseInt(topMatch[1], 10);
-  if (!Number.isFinite(n) || n < 1 || n > 500) {
-    const e = new Error("TOP value must be between 1 and 500");
-    e.status = 400;
-    e.code = "invalid_sql";
-    throw e;
+  if (topMatch) {
+    const n = parseInt(topMatch[1], 10);
+    if (!Number.isFinite(n) || n < 1) {
+      const e = new Error("TOP value must be a positive integer");
+      e.status = 400;
+      e.code = "invalid_sql";
+      throw e;
+    }
+    const maxTop = parseInt(String(process.env.AI_SQL_TOP_MAX ?? "0"), 10);
+    if (Number.isFinite(maxTop) && maxTop > 0 && n > maxTop) {
+      const e = new Error(`TOP value must be between 1 and ${maxTop}`);
+      e.status = 400;
+      e.code = "invalid_sql";
+      throw e;
+    }
   }
   return s;
 }
@@ -85,7 +88,7 @@ STRICT RULES — violating any rule causes a runtime error:
 1. Output a SINGLE SELECT statement only. No prose, no markdown fences except one optional \`\`\`sql block.
 2. Use ONLY column names that are explicitly listed in the schema below — NEVER invent or guess column names.
 3. Always qualify table/view names as dbo.ObjectName. Never use unqualified names.
-4. Every query MUST include TOP (N) immediately after SELECT, e.g. SELECT TOP (100), with N between 1 and 500.
+4. TOP (N) is recommended for performance, but optional. If you include TOP, N must be a positive integer. If AI_SQL_TOP_MAX is configured on the server, N must be <= that value.
 5. No INSERT, UPDATE, DELETE, DDL, EXEC, OPENROWSET, comments (-- or /*), or multiple statements.
 
 DATE ARITHMETIC — critical T-SQL rules:

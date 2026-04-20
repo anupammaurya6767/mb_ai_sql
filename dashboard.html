@@ -9,7 +9,21 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
+<script>
+  /* Hydrate the user's saved theme BEFORE first paint to avoid a flash. */
+  (function () {
+    try {
+      var saved = localStorage.getItem('erp_theme');
+      var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var theme = saved || (sysDark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+    } catch (e) {
+      document.documentElement.setAttribute('data-theme', 'light');
+    }
+  })();
+</script>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
   *, *::before, *::after { box-sizing: border-box; }
@@ -173,6 +187,251 @@
   .role-admin   { background: linear-gradient(135deg, #fee2e2, #fecaca); color: #dc2626; border: 1px solid #fca5a5; }
   .role-manager { background: linear-gradient(135deg, #ede9fe, #ddd6fe); color: #7c3aed; border: 1px solid #c4b5fd; }
   .role-viewer  { background: linear-gradient(135deg, #f1f5f9, #e2e8f0); color: #475569; border: 1px solid #cbd5e1; }
+
+  /* ────────────────────────────────────────────────────────────────
+     PROFESSIONAL DUAL THEME · CSS variables
+     ────────────────────────────────────────────────────────────────
+     A single set of named tokens, with light values on :root and
+     dark overrides on [data-theme="dark"]. All later rules pull from
+     these tokens so a theme swap is instant and consistent. */
+  :root[data-theme="light"], :root:not([data-theme]) {
+    --bg-app:        #f6f8fb;
+    --bg-surface:    #ffffff;
+    --bg-surface-2:  #fafbfd;
+    --bg-elev:       #ffffff;
+    --bg-muted:      #f1f5f9;
+    --bg-hover:      #f8fafc;
+    --bg-input:      #ffffff;
+    --bg-zebra:      #fafbfc;
+    --bg-table-head: linear-gradient(180deg,#f8fafc 0%, #f1f5f9 100%);
+
+    --border-soft:   #eef0f4;
+    --border:        #e2e8f0;
+    --border-strong: #cbd5e1;
+
+    --text:          #0f172a;
+    --text-strong:   #0b1220;
+    --text-muted:    #64748b;
+    --text-soft:     #94a3b8;
+    --text-inverse:  #ffffff;
+
+    --brand:         #2563eb;        /* polished indigo-blue */
+    --brand-2:       #7c3aed;        /* violet accent       */
+    --brand-soft:    rgba(37,99,235,.10);
+    --brand-glow:    rgba(37,99,235,.25);
+
+    --accent-good:   #10b981;
+    --accent-warn:   #f59e0b;
+    --accent-bad:    #ef4444;
+
+    --shadow-sm: 0 1px 2px rgba(15,23,42,.04), 0 1px 3px rgba(15,23,42,.04);
+    --shadow-md: 0 4px 14px rgba(15,23,42,.06), 0 1px 4px rgba(15,23,42,.04);
+    --shadow-lg: 0 12px 32px rgba(15,23,42,.08), 0 2px 8px rgba(15,23,42,.04);
+
+    --sidebar-bg: linear-gradient(180deg,#0e1326 0%, #131a31 60%, #0b1020 100%);
+    --sidebar-text: #e2e8f0;
+    --sidebar-muted: #94a3b8;
+
+    --header-bg: rgba(255,255,255,.92);
+    --header-border: #eef0f4;
+
+    --grid-line: #eef2f6;
+    --grid-line-strong: #d8dee8;
+
+    --chart-tip-bg: #0b1220;
+    --chart-tip-fg: #f8fafc;
+
+    color-scheme: light;
+  }
+
+  :root[data-theme="dark"] {
+    --bg-app:        #0a0f1c;
+    --bg-surface:    #111726;
+    --bg-surface-2:  #0e1421;
+    --bg-elev:       #151c2c;
+    --bg-muted:      #1a2233;
+    --bg-hover:      #1c2438;
+    --bg-input:      #131a2a;
+    --bg-zebra:      #131a2a;
+    --bg-table-head: linear-gradient(180deg,#172033 0%, #131a2a 100%);
+
+    --border-soft:   #1e2a44;
+    --border:        #243049;
+    --border-strong: #334163;
+
+    --text:          #e6ecf6;
+    --text-strong:   #f5f8ff;
+    --text-muted:    #94a3b8;
+    --text-soft:     #6b7794;
+    --text-inverse:  #0a0f1c;
+
+    --brand:         #60a5fa;        /* lighter blue pops on dark */
+    --brand-2:       #a78bfa;
+    --brand-soft:    rgba(96,165,250,.14);
+    --brand-glow:    rgba(96,165,250,.30);
+
+    --accent-good:   #34d399;
+    --accent-warn:   #fbbf24;
+    --accent-bad:    #f87171;
+
+    --shadow-sm: 0 1px 2px rgba(0,0,0,.4);
+    --shadow-md: 0 4px 14px rgba(0,0,0,.45);
+    --shadow-lg: 0 16px 40px rgba(0,0,0,.55);
+
+    --sidebar-bg: linear-gradient(180deg,#0a0f1c 0%, #0d1322 60%, #070b15 100%);
+    --sidebar-text: #e2e8f0;
+    --sidebar-muted: #8a96b0;
+
+    --header-bg: rgba(15,21,36,.85);
+    --header-border: #1e2a44;
+
+    --grid-line: #1f2a40;
+    --grid-line-strong: #2c3958;
+
+    --chart-tip-bg: #f8fafc;
+    --chart-tip-fg: #0b1220;
+
+    color-scheme: dark;
+  }
+
+  /* ─── Base surface mappings ─── */
+  body {
+    background: var(--bg-app) !important;
+    color: var(--text) !important;
+    transition: background-color .25s ease, color .25s ease;
+  }
+  ::-webkit-scrollbar-thumb { background: var(--border-strong) !important; }
+
+  /* ─── Tailwind utility overrides so the existing markup picks up theme ─── */
+  .bg-white         { background-color: var(--bg-surface) !important; }
+  .bg-white\/95     { background-color: var(--header-bg) !important; backdrop-filter: blur(10px); }
+  .bg-white\/90     { background-color: var(--header-bg) !important; }
+  .bg-slate-50      { background-color: var(--bg-app) !important; }
+  .bg-slate-100     { background-color: var(--bg-muted) !important; }
+  .bg-slate-200     { background-color: var(--bg-muted) !important; }
+
+  .text-slate-800, .text-slate-900 { color: var(--text-strong) !important; }
+  .text-slate-700   { color: var(--text) !important; }
+  .text-slate-600, .text-slate-500 { color: var(--text-muted) !important; }
+  .text-slate-400, .text-slate-300 { color: var(--text-soft) !important; }
+  .text-white       { color: #ffffff !important; }   /* leave white-on-color elements alone */
+
+  .border-slate-100 { border-color: var(--border-soft) !important; }
+  .border-slate-200 { border-color: var(--border) !important; }
+  .border-slate-300 { border-color: var(--border-strong) !important; }
+
+  .hover\:bg-slate-50:hover  { background-color: var(--bg-hover) !important; }
+  .hover\:bg-slate-100:hover { background-color: var(--bg-hover) !important; }
+
+  /* ─── Component restyle to use tokens (overrides earlier rules) ─── */
+  .input-base {
+    background: var(--bg-input) !important;
+    border-color: var(--border) !important;
+    color: var(--text) !important;
+  }
+  .input-base:focus { border-color: var(--brand) !important; box-shadow: 0 0 0 3px var(--brand-soft) !important; }
+
+  .btn-primary {
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-2) 100%) !important;
+    box-shadow: 0 2px 10px var(--brand-glow) !important;
+    color: #fff !important;
+  }
+  .btn-primary:hover { filter: brightness(1.05); box-shadow: 0 8px 22px var(--brand-glow) !important; }
+  .btn-ghost {
+    background: transparent !important;
+    border-color: var(--border) !important;
+    color: var(--text-muted) !important;
+  }
+  .btn-ghost:hover { background: var(--bg-hover) !important; border-color: var(--border-strong) !important; color: var(--text) !important; }
+
+  .card, .stat-card, .stat-card-enhanced {
+    background: var(--bg-surface) !important;
+    border-color: var(--border-soft) !important;
+    box-shadow: var(--shadow-sm) !important;
+  }
+  .card:hover, .stat-card-enhanced:hover { box-shadow: var(--shadow-md) !important; }
+
+  .quick-action-card { background: var(--bg-surface) !important; border-color: var(--border-soft) !important; }
+  .quick-action-card:hover { border-color: var(--brand) !important; box-shadow: var(--shadow-md) !important; }
+  .quick-action-card .qa-title { color: var(--text-strong) !important; }
+  .quick-action-card .qa-desc  { color: var(--text-muted) !important; }
+
+  .ds-card { background: var(--bg-surface) !important; border-color: var(--border-soft) !important; }
+  .ds-card:hover { border-color: var(--brand) !important; box-shadow: var(--shadow-md) !important; }
+
+  .chip {
+    background: var(--bg-surface) !important;
+    border-color: var(--border) !important;
+    color: var(--text-muted) !important;
+  }
+  .chip:hover { border-color: var(--brand) !important; color: var(--brand) !important; background: var(--brand-soft) !important; }
+
+  /* Tables */
+  .data-table th { background: var(--bg-table-head) !important; color: var(--text-muted) !important; border-bottom-color: var(--border) !important; }
+  .data-table td { color: var(--text) !important; border-bottom-color: var(--border-soft) !important; }
+  .data-table tr:nth-child(even) td { background: var(--bg-zebra) !important; }
+  .data-table tr:hover td { background: var(--bg-hover) !important; }
+
+  /* Sidebar (the existing inline gradient is a deep purple — replace it with token) */
+  .sidebar-shell { background: var(--sidebar-bg) !important; }
+  .nav-active { background: linear-gradient(90deg, var(--brand-soft) 0%, transparent 100%) !important; color: #fff !important; border-right: 3px solid var(--brand) !important; }
+  .nav-item:hover { background: rgba(255,255,255,0.07) !important; color: #fff !important; }
+
+  /* Header */
+  header.app-header {
+    background: var(--header-bg) !important;
+    border-bottom: 1px solid var(--header-border) !important;
+    box-shadow: 0 1px 0 var(--header-border) !important;
+  }
+
+  /* Welcome banner — refined gradient that works in both themes */
+  .welcome-banner {
+    background: linear-gradient(135deg, #0b1326 0%, #1e2a55 45%, #2b3a82 100%) !important;
+    box-shadow: 0 18px 48px rgba(11,19,38,.45) !important;
+  }
+  :root[data-theme="dark"] .welcome-banner {
+    background: linear-gradient(135deg, #0a0f1c 0%, #1a234a 45%, #2a3779 100%) !important;
+  }
+
+  /* Chart wrapper picks up theme */
+  .chart-wrapper {
+    background: var(--bg-surface) !important;
+    border-color: var(--border-soft) !important;
+    box-shadow: var(--shadow-sm) !important;
+  }
+  .chart-hbar-scroll {
+    background: var(--bg-surface-2) !important;
+    border-color: var(--border) !important;
+  }
+
+  /* Theme toggle pill */
+  .theme-toggle {
+    display:inline-flex; align-items:center; gap:6px;
+    height: 32px; padding: 0 10px;
+    border-radius: 999px;
+    background: var(--bg-muted);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: all .18s ease;
+  }
+  .theme-toggle:hover { color: var(--brand); border-color: var(--brand); background: var(--brand-soft); }
+  .theme-toggle svg { width: 16px; height: 16px; }
+
+  /* Smoother hover lift on cards in dark mode (less saturation needed) */
+  :root[data-theme="dark"] .card:hover,
+  :root[data-theme="dark"] .stat-card-enhanced:hover,
+  :root[data-theme="dark"] .quick-action-card:hover { transform: translateY(-2px); }
+
+  /* Make focusable elements visible in dark mode */
+  :root[data-theme="dark"] :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+  /* The existing kpi-card gradients still look great — just add a subtle inner border in dark mode */
+  :root[data-theme="dark"] .kpi-card { box-shadow: 0 8px 24px rgba(0,0,0,.4), inset 0 0 0 1px rgba(255,255,255,.06); }
+
+  /* Polish: smoother global transitions for theme swap */
+  .card, .chart-wrapper, .input-base, .btn-primary, .btn-ghost, .chip, .data-table th, .data-table td,
+  .quick-action-card, .ds-card, .stat-card-enhanced, header.app-header { transition: background-color .22s ease, color .22s ease, border-color .22s ease, box-shadow .22s ease; }
 </style>
 <script>tailwind.config = {theme:{extend:{colors:{brand:'#6366f1',brandDark:'#4f46e5'}}}}</script>
 </head>
@@ -454,7 +713,8 @@ function looksLikeId(rows, key) {
 
 function detectChart(rows) {
   if (!rows || rows.length < 2) return null;
-  if (rows.length > 500) return null;
+  /* ECharts handles tens of thousands of points — raise the cap. */
+  if (rows.length > 50000) return null;
 
   const keys = Object.keys(rows[0]);
   if (keys.length < 2) return null;
@@ -480,8 +740,8 @@ function detectChart(rows) {
   const singleVal = numericKeys[0];
   const isTimeSeries = /month|year|date|week|quarter|period|day|time|created|updated/i.test(labelCol);
 
-  // 1. Line: time-series only when point count stays readable
-  if (isTimeSeries && rows.length >= 3 && rows.length <= 96) {
+  // 1. Line: time-series — ECharts virtual rendering handles many points well
+  if (isTimeSeries && rows.length >= 3 && rows.length <= 5000) {
     return { type: 'line', labelCol, valueCols, title: `Trend: ${valueCols.join(', ')}` };
   }
   // 2. Pie: exactly 2 cols, single numeric, ≤7 rows — avoids overcrowded pies
@@ -492,497 +752,325 @@ function detectChart(rows) {
   return { type: 'bar', labelCol, valueCols, title: `${valueCols.join(', ')} by ${labelCol}` };
 }
 
+/* ═══════════════════════════════════════════════════════════════════
+   THEME HOOK — single source of truth for light / dark
+═══════════════════════════════════════════════════════════════════ */
+const THEME_KEY = "erp_theme";
+function getInitialTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved === 'dark' || saved === 'light') return saved;
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  } catch { return 'light'; }
+}
+function useTheme() {
+  const [theme, setTheme] = useState(getInitialTheme);
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try { localStorage.setItem(THEME_KEY, theme); } catch {}
+    /* Notify ECharts instances so they re-paint with the right colors. */
+    window.dispatchEvent(new CustomEvent('erp-theme-change', { detail: { theme } }));
+  }, [theme]);
+  return [theme, () => setTheme(t => t === 'dark' ? 'light' : 'dark')];
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ECHARTS THEME PALETTE — derived from CSS variables at run-time
+═══════════════════════════════════════════════════════════════════ */
+function readCssVar(name, fallback) {
+  if (typeof window === 'undefined') return fallback;
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || fallback;
+}
+function buildEchartsTheme() {
+  const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+  return {
+    isDark,
+    bg:        readCssVar('--bg-surface', isDark ? '#111726' : '#ffffff'),
+    text:      readCssVar('--text', isDark ? '#e6ecf6' : '#0f172a'),
+    textMuted: readCssVar('--text-muted', isDark ? '#94a3b8' : '#64748b'),
+    grid:      readCssVar('--grid-line', isDark ? '#1f2a40' : '#eef2f6'),
+    gridStrong:readCssVar('--grid-line-strong', isDark ? '#2c3958' : '#d8dee8'),
+    tipBg:     readCssVar('--chart-tip-bg', isDark ? '#f8fafc' : '#0b1220'),
+    tipFg:     readCssVar('--chart-tip-fg', isDark ? '#0b1220' : '#f8fafc'),
+    series:    isDark
+      ? ['#60a5fa','#34d399','#fbbf24','#f87171','#a78bfa','#22d3ee','#fb923c','#a3e635','#f472b6','#2dd4bf']
+      : ['#2563eb','#10b981','#f59e0b','#ef4444','#7c3aed','#06b6d4','#f97316','#84cc16','#ec4899','#14b8a6'],
+  };
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ECharts wrapper — handles mount, resize, theme swap, and dispose
+═══════════════════════════════════════════════════════════════════ */
+function EChart({ option, height = 340 }) {
+  const ref = useRef(null);
+  const instRef = useRef(null);
+
+  /* Mount once, dispose once. */
+  useEffect(() => {
+    if (!ref.current || !window.echarts) return;
+    const inst = window.echarts.init(ref.current, null, { renderer: 'canvas' });
+    instRef.current = inst;
+    const onResize = () => inst.resize();
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      try { inst.dispose(); } catch {}
+      instRef.current = null;
+    };
+  }, []);
+
+  /* Apply the option whenever it changes — much smoother than dispose+reinit. */
+  useEffect(() => {
+    const inst = instRef.current;
+    if (!inst) return;
+    inst.setOption(option, true);
+    /* In case the container size changed (e.g. theme swap added/removed scrollbar) */
+    requestAnimationFrame(() => { try { inst.resize(); } catch {} });
+  }, [option]);
+
+  return <div ref={ref} style={{ width: '100%', height }} />;
+}
+
+/* Helper: build the shared base option (axes, grid, tooltip, theme) */
+function baseEchartsOption(themeTokens, opts = {}) {
+  const t = themeTokens;
+  return {
+    backgroundColor: 'transparent',
+    color: t.series,
+    textStyle: { fontFamily: 'Inter, system-ui, sans-serif', color: t.text },
+    grid: { top: 28, right: 24, bottom: 64, left: 56, containLabel: true, ...opts.grid },
+    tooltip: {
+      trigger: opts.trigger || 'axis',
+      backgroundColor: t.tipBg,
+      borderColor: 'transparent',
+      textStyle: { color: t.tipFg, fontSize: 12 },
+      axisPointer: { type: 'shadow', shadowStyle: { color: t.isDark ? 'rgba(96,165,250,0.10)' : 'rgba(37,99,235,0.06)' } },
+      extraCssText: 'box-shadow:0 8px 24px rgba(0,0,0,.18); border-radius:10px; padding:8px 12px;',
+    },
+    legend: {
+      top: 0, right: 8, type: 'scroll',
+      textStyle: { color: t.textMuted, fontSize: 11, fontWeight: 600 },
+      itemGap: 14, icon: 'roundRect', itemWidth: 12, itemHeight: 12,
+    },
+  };
+}
+
 /* ═══════════════════════════════════════════════
-   SVG BAR CHART  (auto horizontal / vertical)
+   BAR CHART (smart: vertical when ≤8 rows, horizontal otherwise)
 ═══════════════════════════════════════════════ */
 function BarChart({ rows, labelCol, valueCols, title }) {
-  // Decide orientation: horizontal when many rows OR long labels
-  const avgLabelLen = rows.reduce((s, r) => s + String(r[labelCol] ?? '').length, 0) / rows.length;
-  const useHorizontal = rows.length > 5 || avgLabelLen > 9;
-  return useHorizontal
-    ? <HBarChart rows={rows} labelCol={labelCol} valueCols={valueCols} title={title} />
-    : <VBarChart rows={rows} labelCol={labelCol} valueCols={valueCols} title={title} />;
-}
+  const [, force] = useState(0);
+  useEffect(() => {
+    const fn = () => force(x => x + 1);
+    window.addEventListener('erp-theme-change', fn);
+    return () => window.removeEventListener('erp-theme-change', fn);
+  }, []);
 
-/* ── Horizontal bar chart (best for many items / long labels) ── */
-function HBarChart({ rows, labelCol, valueCols, title }) {
-  const [tip, setTip] = useState(null);
-  const [hidden, setHidden] = useState({});
-  const toggleSeries = (k) => setHidden(h => ({ ...h, [k]: !h[k] }));
-  const visibleCols = valueCols.filter(k => !hidden[k]);
-
+  const t = buildEchartsTheme();
   const n = rows.length;
-  const ROW_H = n > 80 ? 30 : n > 40 ? 34 : 38;
-  const maxLabelChars = rows.reduce((m, r) => Math.max(m, String(r[labelCol] ?? '').length), 0);
-  const leftPad = Math.min(280, Math.max(148, Math.min(maxLabelChars, 32) * 7 + 28));
-  const PAD     = { top: 16, right: 96, bottom: 36, left: leftPad };
-  const W       = 920;
-  const iH      = rows.length * ROW_H;
-  const H       = iH + PAD.top + PAD.bottom;
-  const iW      = W - PAD.left - PAD.right;
+  const avgLabelLen = rows.reduce((s, r) => s + String(r[labelCol] ?? '').length, 0) / Math.max(n, 1);
+  const horizontal = n > 8 || avgLabelLen > 9;
 
-  const allVals = rows.flatMap(r => visibleCols.map(k => parseFloat(r[k]) || 0));
-  const xMax    = Math.max(...allVals, 1) * 1.12;
-  const xTicks  = 5;
-  const barsN   = visibleCols.length;
-  const barH    = Math.max(8, Math.min(24, barsN > 0 ? (ROW_H - 10) / barsN : ROW_H - 10));
-
-  return (
-    <div className="fade-in">
-      {title && <p className="text-xs font-semibold text-slate-400 mb-3 uppercase tracking-wider">{title}</p>}
-      {n > 18 && (
-        <p className="text-[11px] text-slate-500 mb-2">Scroll inside the chart area to see all {n} categories.</p>
-      )}
-      <div className="chart-hbar-scroll">
-      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMinYMin meet">
-
-        {/* X grid lines + axis labels */}
-        {Array.from({length: xTicks + 1}, (_, i) => {
-          const frac = i / xTicks;
-          const x    = PAD.left + frac * iW;
-          return (
-            <g key={i}>
-              <line x1={x} x2={x} y1={PAD.top} y2={PAD.top + iH}
-                stroke={i === 0 ? '#e2e8f0' : '#f1f5f9'} strokeWidth={i === 0 ? 1.5 : 1}/>
-              <text x={x} y={PAD.top + iH + 18} textAnchor="middle" fontSize="10" fill="#94a3b8">
-                {formatNum(frac * xMax)}
-              </text>
-            </g>
-          );
-        })}
-
-        {/* Rows */}
-        {rows.map((r, ri) => {
-          const label   = String(r[labelCol] ?? '');
-          const rowY    = PAD.top + ri * ROW_H;
-          const groupH  = barsN * barH + (barsN - 1) * 3;
-          const groupY  = rowY + (ROW_H - groupH) / 2;
-
-          return (
-            <g key={ri}>
-              {/* Row label */}
-              <text x={PAD.left - 10} y={rowY + ROW_H / 2 + 4}
-                textAnchor="end" fontSize={n > 60 ? 10 : 12} fill="#475569" fontWeight="500">
-                {trunc(label, n > 60 ? 26 : 22)}
-              </text>
-
-              {/* Background zebra stripe */}
-              {ri % 2 === 0 && (
-                <rect x={PAD.left} y={rowY} width={iW} height={ROW_H} fill="#f9fafb" rx={0}/>
-              )}
-
-              {visibleCols.map((k, vi) => {
-                const val      = parseFloat(r[k]) || 0;
-                const barWidth = Math.max(2, (val / xMax) * iW);
-                const barY     = groupY + vi * (barH + 3);
-                const color    = CHART_COLORS[valueCols.indexOf(k) % CHART_COLORS.length];
-                const isHov    = tip && tip.ri === ri && tip.vi === vi;
-                return (
-                  <g key={vi}>
-                    {/* Track */}
-                    <rect x={PAD.left} y={barY} width={iW} height={barH}
-                      fill="#f1f5f9" rx={4}/>
-                    {/* Bar */}
-                    <rect x={PAD.left} y={barY} width={barWidth} height={barH}
-                      fill={color} rx={4} opacity={isHov ? 1 : 0.85}
-                      className="chart-bar"
-                      onMouseEnter={() => setTip({ ri, vi, x: PAD.left + barWidth, y: barY, label, key: k, val })}
-                      onMouseLeave={() => setTip(null)}
-                    />
-                    {/* Inline value (only if bar wide enough) */}
-                    {barWidth > 52 && (
-                      <text x={PAD.left + barWidth - 6} y={barY + barH / 2 + 4}
-                        textAnchor="end" fontSize="10" fill="white" fontWeight="700">
-                        {formatNum(val)}
-                      </text>
-                    )}
-                    {barWidth <= 52 && val > 0 && (
-                      <text x={PAD.left + barWidth + 5} y={barY + barH / 2 + 4}
-                        textAnchor="start" fontSize="10" fill="#64748b" fontWeight="600">
-                        {formatNum(val)}
-                      </text>
-                    )}
-                  </g>
-                );
-              })}
-            </g>
-          );
-        })}
-
-        {/* Tooltip */}
-        {tip && (() => {
-          const tx   = Math.min(tip.x + 10, W - 80);
-          const ty   = Math.max(tip.y - 28, PAD.top);
-          const lbl  = `${trunc(tip.key, 16)}: ${formatNum(tip.val)}`;
-          const boxW = lbl.length * 6.8 + 16;
-          return (
-            <g className="chart-tooltip">
-              <rect x={tx} y={ty} width={boxW} height={24} rx={5} fill="#1e293b"/>
-              <text x={tx + boxW / 2} y={ty + 15} textAnchor="middle" fontSize="11" fill="white">{lbl}</text>
-            </g>
-          );
-        })()}
-      </svg>
-      </div>
-
-      {/* Clickable legend — click to show/hide each series */}
-      {valueCols.length > 0 && (
-        <div className="flex flex-wrap gap-2 mt-3 justify-center">
-          {valueCols.map((k, i) => {
-            const isHidden = !!hidden[k];
-            return (
-              <button key={k} onClick={() => toggleSeries(k)}
-                title={isHidden ? "Click to show" : "Click to hide"}
-                style={{
-                  display:'flex', alignItems:'center', gap:6, padding:'4px 10px',
-                  borderRadius:20, border:`1.5px solid ${isHidden ? '#e2e8f0' : CHART_COLORS[i]}`,
-                  background: isHidden ? '#f8fafc' : `${CHART_COLORS[i]}18`,
-                  cursor:'pointer', transition:'all 0.13s'
-                }}>
-                <div style={{
-                  width:10, height:10, borderRadius:3,
-                  backgroundColor: isHidden ? '#cbd5e1' : CHART_COLORS[i],
-                  transition:'background 0.13s'
-                }}/>
-                <span style={{
-                  fontSize:11, fontWeight:600,
-                  color: isHidden ? '#94a3b8' : '#475569',
-                  textDecoration: isHidden ? 'line-through' : 'none'
-                }}>{k}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-      {valueCols.length > 1 && (
-        <p className="text-[10px] text-slate-400 text-center mt-1">Click legend to show/hide series</p>
-      )}
-    </div>
-  );
-}
-
-/* ── Vertical bar chart (best for ≤5 short-label items) ── */
-function VBarChart({ rows, labelCol, valueCols, title }) {
-  const [tip, setTip] = useState(null);
-  const [hidden, setHidden] = useState({});
-  const toggleSeries = (k) => setHidden(h => ({ ...h, [k]: !h[k] }));
-  const visibleCols = valueCols.filter(k => !hidden[k]);
-
-  const W   = 560, H = 280;
-  const PAD = { top: 20, right: 20, bottom: 52, left: 60 };
-  const iW  = W - PAD.left - PAD.right;
-  const iH  = H - PAD.top - PAD.bottom;
-
-  const data = rows.map(r => ({
-    label: String(r[labelCol] ?? ''),
-    vals:  visibleCols.map(k => parseFloat(r[k]) || 0),
+  const labels = rows.map(r => String(r[labelCol] ?? ''));
+  const series = valueCols.map((k, i) => ({
+    name: k,
+    type: 'bar',
+    data: rows.map(r => parseFloat(r[k]) || 0),
+    itemStyle: {
+      color: {
+        type: 'linear',
+        x: 0, y: 0, x2: horizontal ? 1 : 0, y2: horizontal ? 0 : 1,
+        colorStops: [
+          { offset: 0, color: t.series[i % t.series.length] },
+          { offset: 1, color: t.series[i % t.series.length] + (t.isDark ? 'CC' : 'D9') },
+        ],
+      },
+      borderRadius: horizontal ? [0, 6, 6, 0] : [6, 6, 0, 0],
+    },
+    emphasis: { focus: 'series', itemStyle: { shadowBlur: 8, shadowColor: 'rgba(0,0,0,.25)' } },
+    barMaxWidth: 40,
   }));
 
-  const yMax    = Math.max(...data.flatMap(d => d.vals), 1) * 1.14;
-  const yTicks  = 5;
-  const groupW  = iW / data.length;
-  const barsN   = visibleCols.length;
-  const barW    = Math.max(12, (groupW * 0.7) / Math.max(barsN, 1));
-  const barGap  = 3;
+  const showZoom = n > 16;
+  const catAxis = {
+    type: 'category',
+    data: labels,
+    axisLabel: { color: t.textMuted, fontSize: 11, formatter: v => v.length > 18 ? v.slice(0, 17) + '…' : v },
+    axisLine: { lineStyle: { color: t.gridStrong } },
+    axisTick: { show: false },
+    inverse: horizontal,
+  };
+  const valAxis = {
+    type: 'value',
+    axisLabel: { color: t.textMuted, fontSize: 11, formatter: v => formatNum(v) },
+    axisLine: { show: false },
+    splitLine: { lineStyle: { color: t.grid, type: 'dashed' } },
+  };
+
+  const opt = {
+    ...baseEchartsOption(t, {
+      grid: horizontal
+        ? { top: 30, right: 28, bottom: showZoom ? 56 : 16, left: 16 }
+        : { top: 30, right: 18, bottom: showZoom ? 64 : 32, left: 16 },
+    }),
+    xAxis: horizontal ? valAxis : catAxis,
+    yAxis: horizontal ? catAxis : valAxis,
+    series,
+    dataZoom: showZoom ? [
+      { type: 'inside', xAxisIndex: horizontal ? 0 : 0, yAxisIndex: horizontal ? 0 : 0,
+        orient: horizontal ? 'vertical' : 'horizontal',
+        startValue: 0, endValue: Math.min(horizontal ? 30 : 14, n - 1) },
+      { type: 'slider', xAxisIndex: horizontal ? null : 0, yAxisIndex: horizontal ? 0 : null,
+        orient: horizontal ? 'vertical' : 'horizontal',
+        height: horizontal ? null : 18, width: horizontal ? 14 : null,
+        right: horizontal ? 6 : null, bottom: horizontal ? null : 14,
+        backgroundColor: 'transparent',
+        fillerColor: t.isDark ? 'rgba(96,165,250,.15)' : 'rgba(37,99,235,.10)',
+        borderColor: 'transparent',
+        handleStyle: { color: t.series[0], borderWidth: 0 },
+        textStyle: { color: t.textMuted, fontSize: 10 },
+      }
+    ] : undefined,
+  };
+
+  const dynamicH = horizontal ? Math.max(280, Math.min(680, 32 + n * 22)) : 360;
 
   return (
     <div className="fade-in">
-      {title && <p className="text-xs font-semibold text-slate-400 mb-3 uppercase tracking-wider">{title}</p>}
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{maxHeight:280, display:'block'}}>
-
-        {/* Y grid */}
-        {Array.from({length: yTicks + 1}, (_, i) => {
-          const frac = i / yTicks;
-          const y    = PAD.top + iH - frac * iH;
-          return (
-            <g key={i}>
-              <line x1={PAD.left} x2={W - PAD.right} y1={y} y2={y}
-                stroke={i === 0 ? '#e2e8f0' : '#f1f5f9'} strokeWidth={i === 0 ? 1.5 : 1}/>
-              <text x={PAD.left - 8} y={y + 4} textAnchor="end" fontSize="10" fill="#94a3b8">
-                {formatNum(frac * yMax)}
-              </text>
-            </g>
-          );
-        })}
-
-        {/* Bars */}
-        {data.map((d, gi) => {
-          const cx = PAD.left + gi * groupW + groupW / 2;
-          const totalBarsW = barsN * barW + (barsN - 1) * barGap;
-          return d.vals.map((val, vi) => {
-            const origIdx = valueCols.indexOf(visibleCols[vi]);
-            const x     = cx - totalBarsW / 2 + vi * (barW + barGap);
-            const bh    = Math.max(2, (val / yMax) * iH);
-            const y     = PAD.top + iH - bh;
-            const color = CHART_COLORS[origIdx % CHART_COLORS.length];
-            return (
-              <rect key={`${gi}-${vi}`}
-                x={x} y={y} width={barW} height={bh} fill={color} rx={4}
-                className="chart-bar"
-                style={{opacity: tip && tip.gi === gi && tip.vi === vi ? 1 : 0.85}}
-                onMouseEnter={() => setTip({ gi, vi, x: x + barW / 2, y, label: d.label, key: visibleCols[vi], val })}
-                onMouseLeave={() => setTip(null)}
-              />
-            );
-          });
-        })}
-
-        {/* X labels */}
-        {data.map((d, gi) => (
-          <text key={gi}
-            x={PAD.left + gi * groupW + groupW / 2}
-            y={H - PAD.bottom + 16}
-            textAnchor="middle" fontSize="11" fill="#64748b">
-            {trunc(d.label, 13)}
-          </text>
-        ))}
-
-        {/* Tooltip */}
-        {tip && (() => {
-          const tx  = Math.min(Math.max(tip.x, 60), W - 70);
-          const ty  = Math.max(tip.y - 34, PAD.top + 4);
-          const lbl = `${trunc(tip.label, 14)}: ${formatNum(tip.val)}`;
-          const bW  = lbl.length * 6.6 + 16;
-          return (
-            <g className="chart-tooltip">
-              <rect x={tx - bW / 2} y={ty} width={bW} height={24} rx={5} fill="#1e293b"/>
-              <text x={tx} y={ty + 15} textAnchor="middle" fontSize="11" fill="white">{lbl}</text>
-            </g>
-          );
-        })()}
-      </svg>
-
-      {/* Clickable legend — click to show/hide each series */}
-      {valueCols.length > 0 && (
-        <div className="flex flex-wrap gap-2 mt-3 justify-center">
-          {valueCols.map((k, i) => {
-            const isHidden = !!hidden[k];
-            return (
-              <button key={k} onClick={() => toggleSeries(k)}
-                title={isHidden ? "Click to show" : "Click to hide"}
-                style={{
-                  display:'flex', alignItems:'center', gap:6, padding:'4px 10px',
-                  borderRadius:20, border:`1.5px solid ${isHidden ? '#e2e8f0' : CHART_COLORS[i]}`,
-                  background: isHidden ? '#f8fafc' : `${CHART_COLORS[i]}18`,
-                  cursor:'pointer', transition:'all 0.13s'
-                }}>
-                <div style={{
-                  width:10, height:10, borderRadius:3,
-                  backgroundColor: isHidden ? '#cbd5e1' : CHART_COLORS[i],
-                  transition:'background 0.13s'
-                }}/>
-                <span style={{
-                  fontSize:11, fontWeight:600,
-                  color: isHidden ? '#94a3b8' : '#475569',
-                  textDecoration: isHidden ? 'line-through' : 'none'
-                }}>{k}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-      {valueCols.length > 1 && (
-        <p className="text-[10px] text-slate-400 text-center mt-1">Click legend to show/hide series</p>
-      )}
+      {title && <p className="text-xs font-semibold mb-2 uppercase tracking-wider" style={{color:'var(--text-muted)'}}>{title}</p>}
+      {n > 30 && <p className="text-[11px] mb-1" style={{color:'var(--text-soft)'}}>Drag the slider or scroll to explore all {n.toLocaleString()} rows.</p>}
+      <EChart option={opt} height={dynamicH} />
     </div>
   );
 }
 
+/* Backward-compat: HBarChart and VBarChart now both forward to BarChart. */
+function HBarChart(props) { return <BarChart {...props} />; }
+function VBarChart(props) { return <BarChart {...props} />; }
+
 /* ═══════════════════════════════════════════════
-   SVG LINE CHART
+   LINE CHART — smooth area + dataZoom for huge series
 ═══════════════════════════════════════════════ */
 function LineChart({ rows, labelCol, valueCols, title }) {
-  const [tip, setTip] = useState(null);
-  const W = 640, H = 300;
-  const PAD = { top: 24, right: 20, bottom: 62, left: 64 };
-  const iW = W - PAD.left - PAD.right;
-  const iH = H - PAD.top - PAD.bottom;
+  const [, force] = useState(0);
+  useEffect(() => {
+    const fn = () => force(x => x + 1);
+    window.addEventListener('erp-theme-change', fn);
+    return () => window.removeEventListener('erp-theme-change', fn);
+  }, []);
 
-  const data = rows.map(r => ({
-    label: String(r[labelCol] ?? ''),
-    vals: valueCols.map(k => parseFloat(r[k]) || 0),
-  }));
+  const t = buildEchartsTheme();
+  const labels = rows.map(r => String(r[labelCol] ?? ''));
+  const n = rows.length;
 
-  const allVals = data.flatMap(d => d.vals);
-  const minVal = Math.min(...allVals);
-  const maxVal = Math.max(...allVals, minVal + 1);
-  const yRange = maxVal - minVal;
-  const yMax = maxVal + yRange * 0.1;
-  const yMin = Math.max(0, minVal - yRange * 0.05);
-  const yTicks = 5;
+  const series = valueCols.map((k, i) => {
+    const color = t.series[i % t.series.length];
+    return {
+      name: k,
+      type: 'line',
+      smooth: true,
+      symbol: n > 80 ? 'none' : 'circle',
+      symbolSize: 6,
+      sampling: n > 200 ? 'lttb' : undefined,   /* downsample huge series */
+      lineStyle: { width: 2.4, color },
+      itemStyle: { color, borderColor: t.bg, borderWidth: 2 },
+      areaStyle: {
+        color: {
+          type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+          colorStops: [
+            { offset: 0, color: color + (t.isDark ? '40' : '40') },
+            { offset: 1, color: color + '00' },
+          ],
+        },
+      },
+      emphasis: { focus: 'series' },
+      data: rows.map(r => parseFloat(r[k]) || 0),
+    };
+  });
 
-  function px(gi) { return PAD.left + (gi / (data.length - 1)) * iW; }
-  function py(val) { return PAD.top + iH - ((val - yMin) / (yMax - yMin)) * iH; }
+  const showZoom = n > 24;
+  const opt = {
+    ...baseEchartsOption(t, { grid: { top: 30, right: 24, bottom: showZoom ? 60 : 30, left: 16 } }),
+    xAxis: {
+      type: 'category',
+      data: labels,
+      boundaryGap: false,
+      axisLabel: { color: t.textMuted, fontSize: 11, hideOverlap: true },
+      axisLine: { lineStyle: { color: t.gridStrong } },
+      axisTick: { show: false },
+    },
+    yAxis: {
+      type: 'value',
+      axisLabel: { color: t.textMuted, fontSize: 11, formatter: v => formatNum(v) },
+      axisLine: { show: false },
+      splitLine: { lineStyle: { color: t.grid, type: 'dashed' } },
+    },
+    series,
+    dataZoom: showZoom ? [
+      { type: 'inside', startValue: Math.max(0, n - 60), endValue: n - 1 },
+      { type: 'slider', height: 18, bottom: 12,
+        fillerColor: t.isDark ? 'rgba(96,165,250,.15)' : 'rgba(37,99,235,.10)',
+        borderColor: 'transparent', backgroundColor: 'transparent',
+        handleStyle: { color: t.series[0] }, textStyle: { color: t.textMuted, fontSize: 10 } },
+    ] : undefined,
+  };
 
   return (
     <div className="fade-in">
-      {title && <p className="text-xs font-semibold text-slate-500 mb-3 uppercase tracking-wide">{title}</p>}
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{maxHeight:300,display:'block'}}>
-        {/* Grid */}
-        {Array.from({length: yTicks + 1}, (_, i) => {
-          const frac = i / yTicks;
-          const y = PAD.top + iH - frac * iH;
-          const val = yMin + frac * (yMax - yMin);
-          return (
-            <g key={i}>
-              <line x1={PAD.left} x2={W - PAD.right} y1={y} y2={y} stroke={i === 0 ? '#e2e8f0' : '#f1f5f9'} strokeWidth={i === 0 ? 1.5 : 1}/>
-              <text x={PAD.left - 8} y={y + 4} textAnchor="end" fontSize="10" fill="#94a3b8">{formatNum(val)}</text>
-            </g>
-          );
-        })}
-
-        {/* Area fill + line per series */}
-        {valueCols.map((k, vi) => {
-          const color = CHART_COLORS[vi % CHART_COLORS.length];
-          const pts = data.map((d, gi) => `${px(gi)},${py(d.vals[vi])}`).join(' ');
-          const areaBottom = PAD.top + iH;
-          const area = `${PAD.left},${areaBottom} ${pts} ${W - PAD.right},${areaBottom}`;
-          return (
-            <g key={k}>
-              <polygon points={area} fill={color} fillOpacity="0.08"/>
-              <polyline points={pts} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round"/>
-              {data.map((d, gi) => (
-                <circle key={gi} cx={px(gi)} cy={py(d.vals[vi])} r={4} fill={color} stroke="white" strokeWidth="1.5"
-                  style={{cursor:'pointer'}}
-                  onMouseEnter={() => setTip({ x: px(gi), y: py(d.vals[vi]), label: d.label, key: k, val: d.vals[vi] })}
-                  onMouseLeave={() => setTip(null)}
-                />
-              ))}
-            </g>
-          );
-        })}
-
-        {/* X labels */}
-        {data.map((d, gi) => (
-          <text key={gi} x={px(gi)} y={H - PAD.bottom + 18} textAnchor="middle" fontSize="10" fill="#64748b">
-            {trunc(d.label, rows.length > 8 ? 7 : 12)}
-          </text>
-        ))}
-
-        {/* Tooltip */}
-        {tip && (() => {
-          const tx = Math.min(Math.max(tip.x, 60), W - 60);
-          const ty = Math.max(tip.y - 36, PAD.top + 4);
-          const label = `${trunc(tip.label, 14)}: ${formatNum(tip.val)}`;
-          const boxW = label.length * 6.5 + 16;
-          return (
-            <g className="chart-tooltip">
-              <rect x={tx - boxW/2} y={ty} width={boxW} height={24} rx={5} fill="#1e293b"/>
-              <text x={tx} y={ty + 15} textAnchor="middle" fontSize="11" fill="white">{label}</text>
-            </g>
-          );
-        })()}
-      </svg>
-
-      {valueCols.length > 1 && (
-        <div className="flex flex-wrap gap-3 mt-3 justify-center">
-          {valueCols.map((k, i) => (
-            <div key={k} className="flex items-center gap-1.5">
-              <div style={{width:10,height:10,backgroundColor:CHART_COLORS[i],borderRadius:3}}/>
-              <span className="text-xs text-slate-500">{k}</span>
-            </div>
-          ))}
-        </div>
-      )}
+      {title && <p className="text-xs font-semibold mb-2 uppercase tracking-wider" style={{color:'var(--text-muted)'}}>{title}</p>}
+      <EChart option={opt} height={360} />
     </div>
   );
 }
 
 /* ═══════════════════════════════════════════════
-   SVG PIE CHART
+   PIE / DONUT CHART
 ═══════════════════════════════════════════════ */
 function PieChart({ rows, labelCol, valueCol, title }) {
-  const [tip, setTip] = useState(null);
-  const data = rows.map((r, i) => ({
-    label: String(r[labelCol] ?? ''),
-    val: Math.abs(parseFloat(r[valueCol]) || 0),
-    color: CHART_COLORS[i % CHART_COLORS.length],
-  })).filter(d => d.val > 0);
+  const [, force] = useState(0);
+  useEffect(() => {
+    const fn = () => force(x => x + 1);
+    window.addEventListener('erp-theme-change', fn);
+    return () => window.removeEventListener('erp-theme-change', fn);
+  }, []);
 
-  const total = data.reduce((s, d) => s + d.val, 0);
-  if (total === 0 || data.length === 0) return null;
+  const t = buildEchartsTheme();
+  const data = rows
+    .map(r => ({ name: String(r[labelCol] ?? ''), value: Math.abs(parseFloat(r[valueCol]) || 0) }))
+    .filter(d => d.value > 0);
 
-  const W = 420, H = 260, cx = 130, cy = 130, R = 100, rInner = 55;
+  if (data.length === 0) return null;
 
-  let startAngle = -Math.PI / 2;
-  const slices = data.map(d => {
-    const sweep = (d.val / total) * 2 * Math.PI;
-    const endAngle = startAngle + sweep;
-    const mid = startAngle + sweep / 2;
-    const sa = startAngle;
-    startAngle = endAngle;
-    return { ...d, sa, ea: endAngle, mid, pct: ((d.val / total) * 100).toFixed(1) };
-  });
-
-  function arc(sa, ea, r) {
-    const x1 = cx + r * Math.cos(sa), y1 = cy + r * Math.sin(sa);
-    const x2 = cx + r * Math.cos(ea), y2 = cy + r * Math.sin(ea);
-    const large = ea - sa > Math.PI ? 1 : 0;
-    return `M ${x1} ${y1} A ${r} ${r} 0 ${large} 1 ${x2} ${y2}`;
-  }
-
-  function donut(sa, ea) {
-    const x1o = cx + R * Math.cos(sa), y1o = cy + R * Math.sin(sa);
-    const x2o = cx + R * Math.cos(ea), y2o = cy + R * Math.sin(ea);
-    const x1i = cx + rInner * Math.cos(ea), y1i = cy + rInner * Math.sin(ea);
-    const x2i = cx + rInner * Math.cos(sa), y2i = cy + rInner * Math.sin(sa);
-    const large = ea - sa > Math.PI ? 1 : 0;
-    return `M ${x1o} ${y1o} A ${R} ${R} 0 ${large} 1 ${x2o} ${y2o} L ${x1i} ${y1i} A ${rInner} ${rInner} 0 ${large} 0 ${x2i} ${y2i} Z`;
-  }
+  const opt = {
+    ...baseEchartsOption(t, { trigger: 'item', grid: { top: 0, right: 0, bottom: 0, left: 0 } }),
+    legend: {
+      orient: 'vertical', right: 8, top: 'middle',
+      textStyle: { color: t.textMuted, fontSize: 11, fontWeight: 600 },
+      itemGap: 10, icon: 'circle',
+    },
+    series: [{
+      type: 'pie',
+      radius: ['52%', '78%'],
+      center: ['38%', '50%'],
+      avoidLabelOverlap: true,
+      itemStyle: { borderColor: t.bg, borderWidth: 3, borderRadius: 4 },
+      label: { show: true, formatter: '{b}\n{d}%', color: t.text, fontSize: 11, fontWeight: 600 },
+      labelLine: { length: 10, length2: 10, lineStyle: { color: t.textMuted } },
+      emphasis: { scale: true, scaleSize: 6, label: { fontSize: 12, fontWeight: 700 } },
+      data,
+    }],
+  };
 
   return (
     <div className="fade-in">
-      {title && <p className="text-xs font-semibold text-slate-500 mb-3 uppercase tracking-wide">{title}</p>}
-      <div className="flex items-center gap-4 flex-wrap">
-        <svg viewBox={`0 0 ${W} ${H}`} style={{width:Math.min(280,W),flexShrink:0,display:'block'}}>
-          {slices.map((s, i) => {
-            const isHov = tip && tip.i === i;
-            const tx = cx + (R + 14) * Math.cos(s.mid);
-            const ty = cy + (R + 14) * Math.sin(s.mid);
-            return (
-              <g key={i}>
-                <path d={donut(s.sa, s.ea)} fill={s.color} opacity={isHov ? 1 : 0.85}
-                  style={{cursor:'pointer', transform: isHov ? `translate(${Math.cos(s.mid)*4}px,${Math.sin(s.mid)*4}px)` : 'none', transition:'transform 0.12s'}}
-                  onMouseEnter={() => setTip({ i, label: s.label, val: s.val, pct: s.pct })}
-                  onMouseLeave={() => setTip(null)}
-                />
-                {(s.ea - s.sa) > 0.28 && (
-                  <text x={tx} y={ty + 4} textAnchor="middle" fontSize="10" fill="#334155" fontWeight="600">
-                    {s.pct}%
-                  </text>
-                )}
-              </g>
-            );
-          })}
-          {/* Center total */}
-          <text x={cx} y={cy - 6} textAnchor="middle" fontSize="13" fill="#1e293b" fontWeight="700">{formatNum(total)}</text>
-          <text x={cx} y={cy + 12} textAnchor="middle" fontSize="9" fill="#94a3b8">TOTAL</text>
-
-          {/* Tooltip */}
-          {tip && (
-            <g className="chart-tooltip">
-              <rect x={cx - 52} y={cy + rInner + 14} width={104} height={22} rx={5} fill="#1e293b"/>
-              <text x={cx} y={cy + rInner + 28} textAnchor="middle" fontSize="10" fill="white">
-                {trunc(tip.label, 12)}: {formatNum(tip.val)}
-              </text>
-            </g>
-          )}
-        </svg>
-
-        {/* Legend */}
-        <div className="flex flex-col gap-1.5">
-          {slices.map((s, i) => (
-            <div key={i} className="flex items-center gap-2">
-              <div style={{width:10,height:10,backgroundColor:s.color,borderRadius:2,flexShrink:0}}/>
-              <span className="text-xs text-slate-600" title={s.label}>{trunc(s.label, 16)}</span>
-              <span className="text-xs text-slate-400 ml-auto pl-3">{s.pct}%</span>
-            </div>
-          ))}
-        </div>
-      </div>
+      {title && <p className="text-xs font-semibold mb-2 uppercase tracking-wider" style={{color:'var(--text-muted)'}}>{title}</p>}
+      <EChart option={opt} height={320} />
     </div>
   );
 }
+
+/* (legacy SVG chart implementations removed — replaced by ECharts above) */
 
 /* ═══════════════════════════════════════════════
    SMART CHART ROUTER
@@ -995,15 +1083,44 @@ function SmartChart({ rows, label }) {
     <div className="chart-wrapper mt-4 fade-in w-full min-w-0">
       <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
         <div className="flex items-center gap-2">
-          <span style={{fontSize:18,filter:'drop-shadow(0 2px 4px rgba(99,102,241,0.3))'}}>{cfg.type === 'pie' ? '🥧' : cfg.type === 'line' ? '📈' : '📊'}</span>
-          <p className="text-sm font-bold text-slate-700">{label || 'Chart'}</p>
+          <span style={{fontSize:18}}>{cfg.type === 'pie' ? '🥧' : cfg.type === 'line' ? '📈' : '📊'}</span>
+          <p className="text-sm font-bold" style={{color:'var(--text-strong)'}}>{label || 'Chart'}</p>
         </div>
-        <span style={{fontSize:11,padding:'3px 12px',borderRadius:20,background:'linear-gradient(135deg,#eef2ff,#ede9fe)',color:'#6366f1',fontWeight:700,border:'1px solid #c7d2fe'}} className="capitalize">{cfg.type} chart</span>
+        <span className="capitalize" style={{
+          fontSize:11, padding:'3px 12px', borderRadius:20,
+          background:'var(--brand-soft)', color:'var(--brand)', fontWeight:700,
+          border:'1px solid var(--brand-soft)'
+        }}>{cfg.type} chart</span>
       </div>
       {cfg.type === 'bar'  && <BarChart  rows={rows} labelCol={cfg.labelCol} valueCols={cfg.valueCols} title={cfg.title} />}
       {cfg.type === 'line' && <LineChart rows={rows} labelCol={cfg.labelCol} valueCols={cfg.valueCols} title={cfg.title} />}
       {cfg.type === 'pie'  && <PieChart  rows={rows} labelCol={cfg.labelCol} valueCol={cfg.valueCol}  title={cfg.title} />}
     </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   THEME TOGGLE — sun/moon pill that lives in the header
+═══════════════════════════════════════════════ */
+function ThemeToggle({ theme, onToggle }) {
+  const isDark = theme === 'dark';
+  return (
+    <button onClick={onToggle} className="theme-toggle"
+      title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}>
+      {isDark ? (
+        /* sun */
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+        </svg>
+      ) : (
+        /* moon */
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+        </svg>
+      )}
+      <span style={{fontSize:11, fontWeight:600, letterSpacing:'.02em'}}>{isDark ? 'Light' : 'Dark'}</span>
+    </button>
   );
 }
 
@@ -2575,6 +2692,7 @@ function Dashboard({ auth, onLogout }) {
   const [sidebarOpen, setSidebar]     = useState(true);
   const [drawerOpen, setDrawer]       = useState(false);
   const { mobile, tablet, desktop }   = useBreakpoint();
+  const [theme, toggleTheme]          = useTheme();
   const contentRef = useRef(null);
 
   // Collapse sidebar automatically on tablet
@@ -2597,14 +2715,14 @@ function Dashboard({ auth, onLogout }) {
   const sideW = (mobile || (!sidebarOpen && !tablet)) ? "w-14" : sidebarOpen ? "w-56" : "w-14";
 
   return (
-    <div className="flex min-h-0 h-[100dvh] max-h-[100dvh] overflow-hidden" style={{background:'#f8fafc'}}>
+    <div className="flex min-h-0 h-[100dvh] max-h-[100dvh] overflow-hidden" style={{background:'var(--bg-app)'}}>
 
       {/* ── Mobile Drawer Overlay ── */}
       {mobile && drawerOpen && (
         <div className="fixed inset-0 z-50 flex fade-in" onClick={() => setDrawer(false)}>
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
-          <aside className="relative z-10 w-72 max-w-[85vw] h-full flex flex-col slide-in"
-            style={{background:'linear-gradient(180deg,#1a1040 0%,#0f0c2e 60%,#0a0918 100%)',boxShadow:'4px 0 40px rgba(0,0,0,0.5)'}}
+          <aside className="sidebar-shell relative z-10 w-72 max-w-[85vw] h-full flex flex-col slide-in"
+            style={{boxShadow:'4px 0 40px rgba(0,0,0,0.5)'}}
             onClick={e => e.stopPropagation()}>
             {/* Logo */}
             <div className="h-16 flex items-center gap-3 px-5 border-b flex-shrink-0" style={{borderColor:'rgba(255,255,255,0.07)'}}>
@@ -2653,8 +2771,8 @@ function Dashboard({ auth, onLogout }) {
 
       {/* ── Desktop / Tablet Sidebar ── */}
       {showDesktopSidebar && (
-        <aside className={`${sidebarOpen ? "w-56" : "w-14"} flex-shrink-0 flex flex-col transition-all duration-200 overflow-hidden`}
-          style={{background:'linear-gradient(180deg, #1a1040 0%, #0f0c2e 60%, #0a0918 100%)',borderRight:'1px solid rgba(255,255,255,0.07)'}}>
+        <aside className={`sidebar-shell ${sidebarOpen ? "w-56" : "w-14"} flex-shrink-0 flex flex-col transition-all duration-200 overflow-hidden`}
+          style={{borderRight:'1px solid rgba(255,255,255,0.07)'}}>
           {/* Logo */}
           <div className={`h-14 flex items-center gap-3 border-b flex-shrink-0 ${sidebarOpen ? 'px-4' : 'px-3 justify-center'}`}
             style={{borderColor:'rgba(255,255,255,0.07)'}}>
@@ -2722,8 +2840,8 @@ function Dashboard({ auth, onLogout }) {
       {/* ── Main Content ── */}
       <main ref={contentRef} className="flex-1 overflow-y-auto flex flex-col min-w-0">
         {/* Top bar */}
-        <header className="h-14 bg-white/95 border-b border-slate-100 flex items-center gap-3 sticky top-0 z-20 flex-shrink-0 backdrop-blur"
-          style={{boxShadow:'0 1px 12px rgba(30,16,64,0.07)',paddingLeft:'max(16px, env(safe-area-inset-left, 0px))',paddingRight:'max(16px, env(safe-area-inset-right, 0px))'}}>
+        <header className="app-header h-14 flex items-center gap-3 sticky top-0 z-20 flex-shrink-0 backdrop-blur"
+          style={{paddingLeft:'max(16px, env(safe-area-inset-left, 0px))',paddingRight:'max(16px, env(safe-area-inset-right, 0px))'}}>
 
           {/* Hamburger */}
           <button onClick={() => mobile ? setDrawer(true) : setSidebar(s => !s)}
@@ -2752,11 +2870,12 @@ function Dashboard({ auth, onLogout }) {
           <div className="ml-auto flex items-center gap-2 flex-shrink-0">
             {/* Online dot — hide on mobile */}
             {!mobile && (
-              <div className="flex items-center gap-1.5 text-xs text-slate-400">
-                <div className="w-2 h-2 rounded-full bg-emerald-400"/>
+              <div className="flex items-center gap-1.5 text-xs" style={{color:'var(--text-muted)'}}>
+                <div className="w-2 h-2 rounded-full" style={{background:'var(--accent-good)'}}/>
                 <span>Connected</span>
               </div>
             )}
+            <ThemeToggle theme={theme} onToggle={toggleTheme} />
             {/* Mobile: avatar opens drawer */}
             {mobile && (
               <button onClick={() => setDrawer(true)}
@@ -2784,8 +2903,8 @@ function Dashboard({ auth, onLogout }) {
 
       {/* ── Mobile Bottom Navigation ── */}
       {mobile && (
-        <nav className="fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around pb-safe"
-          style={{background:'linear-gradient(180deg,#1a1040 0%,#0f0c2e 100%)',borderTop:'1px solid rgba(139,92,246,0.2)',minHeight:62,boxShadow:'0 -8px 32px rgba(10,9,24,0.55)'}}>
+        <nav className="sidebar-shell fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around pb-safe"
+          style={{borderTop:'1px solid rgba(255,255,255,0.06)',minHeight:62,boxShadow:'0 -8px 32px rgba(0,0,0,0.45)'}}>
           {visibleNav.slice(0, 5).map(n => (
             <button key={n.key} onClick={() => navigate(n.key)}
               className="flex flex-col items-center gap-0.5 py-2 px-1 flex-1 transition-all soft-pop"
@@ -2810,11 +2929,22 @@ function Dashboard({ auth, onLogout }) {
 ═══════════════════════════════════════════════ */
 function App() {
   const [auth, setAuth] = useState(() => loadAuth());
+  /* Hydrate theme even when only the LoginPage is rendered. */
+  const [theme, toggleTheme] = useTheme();
 
   function handleLogin(session) { setAuth(session); }
   function handleLogout() { setAuth(null); }
 
-  if (!auth) return <LoginPage onLogin={handleLogin} />;
+  if (!auth) {
+    return (
+      <div style={{position:'relative'}}>
+        <div style={{position:'fixed', top:14, right:18, zIndex:60}}>
+          <ThemeToggle theme={theme} onToggle={toggleTheme} />
+        </div>
+        <LoginPage onLogin={handleLogin} />
+      </div>
+    );
+  }
   return <Dashboard auth={auth} onLogout={handleLogout} />;
 }
 
