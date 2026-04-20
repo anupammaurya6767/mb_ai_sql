@@ -305,6 +305,213 @@ app.get("/dashboard.html", (_req, res) => {
   res.sendFile(path.join(__dirname, "dashboard.html"));
 });
 
+/* ── Legal & support pages (required for Workspace Marketplace listing) ── */
+app.get("/privacy", (_req, res) => {
+  res.send(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Privacy Policy — Smart ERP Connector</title>
+<style>
+  body{font-family:system-ui,sans-serif;max-width:720px;margin:48px auto;padding:0 24px;color:#1e293b;line-height:1.7}
+  h1{font-size:28px;font-weight:800;color:#6366f1;margin-bottom:4px}
+  h2{font-size:17px;font-weight:700;margin-top:32px;color:#334155}
+  p,li{font-size:15px;color:#475569}
+  a{color:#6366f1}
+  .updated{font-size:13px;color:#94a3b8;margin-bottom:32px}
+  footer{margin-top:48px;padding-top:16px;border-top:1px solid #e2e8f0;font-size:13px;color:#94a3b8}
+</style></head><body>
+<h1>Privacy Policy</h1>
+<p class="updated">Last updated: April 2026</p>
+
+<h2>1. What this add-on does</h2>
+<p>Smart ERP Connector is a Google Sheets Editor Add-on that connects your spreadsheet to your own ERP API server. It reads data from your server and writes it into your Google Sheet.</p>
+
+<h2>2. Data we collect</h2>
+<p>We collect and store only what is necessary to operate the add-on:</p>
+<ul>
+  <li><strong>Your Google account email</strong> — used to identify you to your ERP server for role-based access control. Stored in Google Apps Script UserProperties, never sent to any third party.</li>
+  <li><strong>Your ERP API URL and API key</strong> — stored in Google Apps Script UserProperties on your account. Never transmitted anywhere except to the ERP server URL you provide.</li>
+  <li><strong>Spreadsheet data</strong> — rows fetched from your ERP server are written directly into your Google Sheet. We do not store, copy or transmit this data anywhere else.</li>
+</ul>
+
+<h2>3. Data we do NOT collect</h2>
+<p>We do not collect analytics, crash reports, usage telemetry, or any personally identifiable information beyond your Google email address. We do not sell or share any data with third parties.</p>
+
+<h2>4. Third-party services</h2>
+<p>The add-on communicates exclusively with the ERP API server URL you configure. No other third-party services receive your data.</p>
+
+<h2>5. Data retention</h2>
+<p>Settings (API URL, key, email) are stored in Google Apps Script UserProperties and can be deleted at any time by uninstalling the add-on or clearing the settings via the setup wizard.</p>
+
+<h2>6. Contact</h2>
+<p>For privacy questions contact: <a href="mailto:ashapersonal24@gmail.com">ashapersonal24@gmail.com</a></p>
+
+<footer>Smart ERP Connector &mdash; <a href="/support">Support</a></footer>
+</body></html>`);
+});
+
+app.get("/support", (_req, res) => {
+  res.send(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Support — Smart ERP Connector</title>
+<style>
+  body{font-family:system-ui,sans-serif;max-width:720px;margin:48px auto;padding:0 24px;color:#1e293b;line-height:1.7}
+  h1{font-size:28px;font-weight:800;color:#6366f1;margin-bottom:4px}
+  h2{font-size:17px;font-weight:700;margin-top:32px;color:#334155}
+  p,li{font-size:15px;color:#475569}
+  a{color:#6366f1}
+  .card{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:20px 24px;margin-top:16px}
+  footer{margin-top:48px;padding-top:16px;border-top:1px solid #e2e8f0;font-size:13px;color:#94a3b8}
+</style></head><body>
+<h1>Support</h1>
+<p>Need help with Smart ERP Connector? We're here to help.</p>
+
+<div class="card">
+  <h2>📧 Email Support</h2>
+  <p>Send your question to <a href="mailto:ashapersonal24@gmail.com">ashapersonal24@gmail.com</a> and we'll get back to you within 1 business day.</p>
+</div>
+
+<div class="card">
+  <h2>⚙️ Setup Issues</h2>
+  <p>If the setup wizard isn't working, try: <strong>Extensions → Smart ERP Connector → Run setup wizard…</strong> to restart it.</p>
+</div>
+
+<div class="card">
+  <h2>🔄 Reset the add-on</h2>
+  <p>To clear all saved settings and start fresh, go to <strong>Extensions → Smart ERP Connector → Run setup wizard…</strong> inside any Google Sheet.</p>
+</div>
+
+<div class="card">
+  <h2>🔗 Common issues</h2>
+  <ul>
+    <li><strong>"Authorization required"</strong> — click Allow on the permissions dialog when it appears.</li>
+    <li><strong>Panel not showing</strong> — open any Google Sheet → Extensions → Smart ERP Connector → Open panel.</li>
+    <li><strong>Connection failed</strong> — make sure your ERP server is running and the API URL starts with https://</li>
+  </ul>
+</div>
+
+<footer>Smart ERP Connector &mdash; <a href="/privacy">Privacy Policy</a></footer>
+</body></html>`);
+});
+
+const LEGAL_CSS = `
+  body{font-family:system-ui,sans-serif;max-width:720px;margin:48px auto;padding:0 24px;color:#1e293b;line-height:1.7}
+  h1{font-size:28px;font-weight:800;color:#6366f1;margin-bottom:4px}
+  h2{font-size:17px;font-weight:700;margin-top:32px;color:#334155}
+  p,li{font-size:15px;color:#475569} a{color:#6366f1}
+  .sub{font-size:13px;color:#94a3b8;margin-bottom:32px}
+  .card{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:20px 24px;margin-top:16px}
+  footer{margin-top:48px;padding-top:16px;border-top:1px solid #e2e8f0;font-size:13px;color:#94a3b8}
+  nav a{margin-right:16px;font-size:13px}
+`;
+
+app.get("/tos", (_req, res) => {
+  res.send(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Terms of Service — Smart ERP Connector</title>
+<style>${LEGAL_CSS}</style></head><body>
+<h1>Terms of Service</h1>
+<p class="sub">Last updated: April 2026</p>
+<h2>1. Acceptance</h2>
+<p>By installing or using Smart ERP Connector ("the Add-on"), you agree to these terms. If you do not agree, do not install or use the Add-on.</p>
+<h2>2. Description of Service</h2>
+<p>Smart ERP Connector is a Google Sheets Editor Add-on that connects your spreadsheet to your ERP API server. It reads data from your server and displays it inside Google Sheets.</p>
+<h2>3. Your Responsibilities</h2>
+<p>You are responsible for: (a) the security of your ERP API server and API key; (b) ensuring your use complies with your organisation's data policies; (c) keeping your API credentials confidential.</p>
+<h2>4. Limitations</h2>
+<p>The Add-on is provided "as is" without warranty of any kind. We are not liable for any data loss, service interruption, or damages arising from use of the Add-on.</p>
+<h2>5. Changes</h2>
+<p>We may update these terms at any time. Continued use after changes constitutes acceptance.</p>
+<h2>6. Contact</h2>
+<p>Questions? Email <a href="mailto:ashapersonal24@gmail.com">ashapersonal24@gmail.com</a></p>
+<footer><nav><a href="/privacy">Privacy Policy</a><a href="/support">Support</a><a href="/help">Help</a></nav></footer>
+</body></html>`);
+});
+
+app.get("/setup-guide", (_req, res) => {
+  res.send(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Setup Guide — Smart ERP Connector</title>
+<style>${LEGAL_CSS}
+  .step{display:flex;gap:16px;align-items:flex-start;margin-bottom:24px}
+  .num{background:#6366f1;color:white;border-radius:50%;width:32px;height:32px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;flex-shrink:0}
+</style></head><body>
+<h1>Setup Guide</h1>
+<p class="sub">Get connected in under 60 seconds.</p>
+<div class="step"><div class="num">1</div><div><strong>Install the add-on</strong><p>Click Install on the Marketplace page and accept the permissions. The add-on is now available in every Google Sheet you open.</p></div></div>
+<div class="step"><div class="num">2</div><div><strong>Open a Google Sheet</strong><p>Open any Google Sheet. Click <strong>Extensions → Smart ERP Connector → Open panel</strong>. The setup wizard launches automatically.</p></div></div>
+<div class="step"><div class="num">3</div><div><strong>Enter your API URL</strong><p>Paste your ERP server's HTTPS URL (e.g. <code>https://your-erp.onrender.com</code>). Click Save &amp; test.</p></div></div>
+<div class="step"><div class="num">4</div><div><strong>API Key (optional)</strong><p>If your server requires an API key, paste it here. Otherwise click Skip.</p></div></div>
+<div class="step"><div class="num">5</div><div><strong>Done!</strong><p>The wizard verifies your connection and shows your available datasets. Click Open dashboard to start exploring your data.</p></div></div>
+<p>Your settings are saved to your Google account and will work across all your sheets automatically.</p>
+<footer><nav><a href="/support">Support</a><a href="/privacy">Privacy Policy</a><a href="/tos">Terms</a></nav></footer>
+</body></html>`);
+});
+
+app.get("/help", (_req, res) => {
+  res.send(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Help — Smart ERP Connector</title>
+<style>${LEGAL_CSS}</style></head><body>
+<h1>Help Centre</h1>
+<div class="card"><h2>🔌 Connection issues</h2>
+<p><strong>Error: Could not connect to API</strong> — Make sure your ERP server is running and the URL starts with <code>https://</code>. Test it by opening the URL in your browser.</p>
+<p><strong>403 Forbidden</strong> — Your email may not be in the users-config on the server. Contact your ERP administrator.</p></div>
+<div class="card"><h2>⚙️ Wizard & setup</h2>
+<p>To rerun the wizard: <strong>Extensions → Smart ERP Connector → Run setup wizard…</strong></p>
+<p>Your settings (API URL, key, email) are stored securely in your Google account and persist across all sheets.</p></div>
+<div class="card"><h2>📊 Charts not showing</h2>
+<p>Charts appear automatically when data has at least 2 columns (one text, one numeric). Use the <strong>Bar / Line / Pie</strong> toggle above any chart to switch types.</p></div>
+<div class="card"><h2>🔄 Refreshing data</h2>
+<p>Click the refresh button in the panel, or use <strong>Extensions → Smart ERP Connector → Refresh data</strong> to pull the latest data from your server.</p></div>
+<p>Still stuck? <a href="/support">Contact support</a> or <a href="/report-issue">report an issue</a>.</p>
+<footer><nav><a href="/support">Support</a><a href="/setup-guide">Setup Guide</a><a href="/privacy">Privacy</a></nav></footer>
+</body></html>`);
+});
+
+app.get("/report-issue", (_req, res) => {
+  res.send(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Report an Issue — Smart ERP Connector</title>
+<style>${LEGAL_CSS}
+  input,textarea{width:100%;padding:10px 12px;border:1px solid #e2e8f0;border-radius:8px;font-size:14px;margin-bottom:12px;font-family:inherit;box-sizing:border-box}
+  button{background:#6366f1;color:white;border:none;padding:10px 24px;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer}
+</style></head><body>
+<h1>Report an Issue</h1>
+<p>Found a bug or something not working? Let us know and we'll fix it fast.</p>
+<p>Email your issue directly to: <a href="mailto:ashapersonal24@gmail.com?subject=Smart ERP Connector Issue">ashapersonal24@gmail.com</a></p>
+<p>Please include:</p>
+<ul>
+  <li>What you were trying to do</li>
+  <li>What happened instead</li>
+  <li>Any error messages you saw</li>
+  <li>Your Google Sheets version and browser</li>
+</ul>
+<p>We aim to respond within 1 business day.</p>
+<footer><nav><a href="/support">Support</a><a href="/help">Help</a><a href="/privacy">Privacy</a></nav></footer>
+</body></html>`);
+});
+
+app.get("/admin-config", (_req, res) => {
+  res.send(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Admin Configuration — Smart ERP Connector</title>
+<style>${LEGAL_CSS}</style></head><body>
+<h1>Admin Configuration</h1>
+<p>Smart ERP Connector is configured per-user through the in-sheet setup wizard. There is no separate admin portal — all settings are managed inside Google Sheets.</p>
+<div class="card"><h2>For Google Workspace Admins</h2>
+<p>You can deploy Smart ERP Connector to all users in your domain via the Google Workspace Admin Console:<br/>
+<strong>Apps → Google Workspace Marketplace apps → Add app</strong> → search Smart ERP Connector → Install for all users.</p></div>
+<div class="card"><h2>Server-side configuration</h2>
+<p>The ERP API server is configured separately. Set the following environment variables on your server:</p>
+<ul>
+  <li><code>DATABASE_URL</code> — your database connection string</li>
+  <li><code>API_KEY</code> — optional API key for authentication</li>
+  <li><code>PORT</code> — server port (default 3000)</li>
+</ul></div>
+<footer><nav><a href="/support">Support</a><a href="/help">Help</a><a href="/privacy">Privacy</a></nav></footer>
+</body></html>`);
+});
+
 const port = parseInt(process.env.PORT || "3000", 10);
 
 function envTrim(key) {
