@@ -1075,26 +1075,73 @@ function PieChart({ rows, labelCol, valueCol, title }) {
 /* ═══════════════════════════════════════════════
    SMART CHART ROUTER
 ═══════════════════════════════════════════════ */
+/* ── Chart-type switcher pill ── */
+function ChartTypePicker({ active, onChange }) {
+  const opts = [
+    { type: 'bar',  icon: '📊', label: 'Bar'  },
+    { type: 'line', icon: '📈', label: 'Line' },
+    { type: 'pie',  icon: '🥧', label: 'Pie'  },
+  ];
+  return (
+    <div style={{
+      display:'flex', gap:2, background:'var(--bg-muted,#f1f5f9)',
+      borderRadius:12, padding:3, flexShrink:0,
+    }}>
+      {opts.map(({ type, icon, label }) => {
+        const isActive = active === type;
+        return (
+          <button
+            key={type}
+            onClick={() => onChange(type)}
+            title={`Switch to ${label} chart`}
+            style={{
+              padding:'4px 11px', borderRadius:9, border:'none', cursor:'pointer',
+              fontSize:11, fontWeight:700, display:'flex', alignItems:'center', gap:4,
+              background: isActive ? 'var(--brand,#2563eb)' : 'transparent',
+              color:      isActive ? '#fff' : 'var(--text-muted,#64748b)',
+              transition: 'all 0.15s ease',
+              boxShadow:  isActive ? '0 2px 6px rgba(99,102,241,.35)' : 'none',
+            }}
+          >
+            <span>{icon}</span>{label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function SmartChart({ rows, label }) {
   const cfg = useMemo(() => detectChart(rows), [rows]);
+  /* User-chosen override; null = trust auto-detect */
+  const [override, setOverride] = useState(null);
+
   if (!cfg) return null;
+
+  const type       = override || cfg.type;
+  const pieValCol  = cfg.valueCol || (cfg.valueCols && cfg.valueCols[0]);
+  const typeIcons  = { bar:'📊', line:'📈', pie:'🥧' };
+  const autoLabel  = override ? '' : ' (auto)';
 
   return (
     <div className="chart-wrapper mt-4 fade-in w-full min-w-0">
-      <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-        <div className="flex items-center gap-2">
-          <span style={{fontSize:18}}>{cfg.type === 'pie' ? '🥧' : cfg.type === 'line' ? '📈' : '📊'}</span>
-          <p className="text-sm font-bold" style={{color:'var(--text-strong)'}}>{label || 'Chart'}</p>
+      {/* header row */}
+      <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span style={{fontSize:18}}>{typeIcons[type]}</span>
+          <p className="text-sm font-bold truncate" style={{color:'var(--text-strong)'}}>{label || 'Chart'}</p>
+          <span style={{
+            fontSize:10, padding:'2px 8px', borderRadius:20, whiteSpace:'nowrap',
+            background:'var(--brand-soft,#eef2ff)', color:'var(--brand,#2563eb)', fontWeight:700,
+          }}>{type}{autoLabel}</span>
         </div>
-        <span className="capitalize" style={{
-          fontSize:11, padding:'3px 12px', borderRadius:20,
-          background:'var(--brand-soft)', color:'var(--brand)', fontWeight:700,
-          border:'1px solid var(--brand-soft)'
-        }}>{cfg.type} chart</span>
+        <ChartTypePicker active={type} onChange={setOverride} />
       </div>
-      {cfg.type === 'bar'  && <BarChart  rows={rows} labelCol={cfg.labelCol} valueCols={cfg.valueCols} title={cfg.title} />}
-      {cfg.type === 'line' && <LineChart rows={rows} labelCol={cfg.labelCol} valueCols={cfg.valueCols} title={cfg.title} />}
-      {cfg.type === 'pie'  && <PieChart  rows={rows} labelCol={cfg.labelCol} valueCol={cfg.valueCol}  title={cfg.title} />}
+
+      {/* chart area */}
+      {type === 'bar'  && <BarChart  rows={rows} labelCol={cfg.labelCol} valueCols={cfg.valueCols} title={cfg.title} />}
+      {type === 'line' && <LineChart rows={rows} labelCol={cfg.labelCol} valueCols={cfg.valueCols} title={cfg.title} />}
+      {type === 'pie'  && <PieChart  rows={rows} labelCol={cfg.labelCol} valueCol={pieValCol}      title={cfg.title} />}
     </div>
   );
 }
