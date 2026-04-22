@@ -80,6 +80,8 @@ function inferKeywordTableHints(question) {
       out.push(t);
     }
   };
+
+  // ── Purchase / vendor / supplier ──────────────────────────────────────────
   if (
     /\b(purchase|purchases|purchasing|vendor|vendors|supplier|suppliers|procurement|grn|payable|po\b)\b/.test(q)
   ) {
@@ -87,41 +89,83 @@ function inferKeywordTableHints(question) {
     add("dbo.VW_MB_POWERBI_SUPPLIER_PUR_REPORT");
     add("dbo.VwAISupplier");
   }
+
+  // ── Product / item names with sales ───────────────────────────────────────
   if (/\b(product|products|item|items|sku|article)\b/.test(q)) {
-    // Product-name requests usually need item masters in addition to sales lines.
     add("dbo.VwAISalesData");
     add("dbo.VwMstItems");
     add("dbo.VwAIMstItems");
   }
-  if (/\b(customer|customers|buyer|buyers)\b/.test(q)) {
+
+  // ── Customer details ───────────────────────────────────────────────────────
+  if (/\b(customer|customers|buyer|buyers|client|clients)\b/.test(q)) {
     add("dbo.VwAISalesData");
     add("dbo.VwAICustomerDetails");
   }
-  if (
-    /\b(branch|branches)\b/.test(q) &&
-    /\b(zero|no sales|without sales|didn'?t sell|this week|last\s*7|last seven)\b/.test(q)
-  ) {
+
+  // ── Branch-level queries (all types) ──────────────────────────────────────
+  if (/\b(branch|branches|store|stores|outlet|outlets)\b/.test(q)) {
     add("dbo.VwAIBranch");
-    add("dbo.VwAISalesData");
+    // Zero / no sales branches need both branch master and sales
+    if (/\b(zero|no sales|without sales|didn'?t sell|no transaction|inactive)\b/.test(q)) {
+      add("dbo.VwAISalesData");
+    }
+    // Branch sales summary
+    if (/\b(sales|revenue|amount|total|performance)\b/.test(q)) {
+      add("dbo.VwAISalesData");
+    }
   }
-  if (/\b(salesperson|sales person|sales rep)\b/.test(q) && /\b(revenue|sales|highest|top)\b/.test(q)) {
+
+  // ── Salesperson / sales rep performance ───────────────────────────────────
+  if (/\b(salesperson|sales person|sales rep|salesrep|rep|agent)\b/.test(q) &&
+      /\b(revenue|sales|highest|top|best|performance|ranking)\b/.test(q)) {
     add("dbo.VwAISalesData");
     add("dbo.VwAISalesPerson");
   }
-  if (/\b(stock|inventory|quantity|reorder)\b/.test(q) && /\b(low|less than|minimum)\b/.test(q)) {
+
+  // ── Stock / inventory ─────────────────────────────────────────────────────
+  if (/\b(stock|inventory|reorder|restock)\b/.test(q)) {
     add("dbo.VwAIStockData");
   }
-  if (/\b(category|subcategory|department)\b/.test(q)) {
+
+  // ── Category / department breakdown ───────────────────────────────────────
+  if (/\b(category|subcategory|department|division|segment)\b/.test(q)) {
     add("dbo.VwMstItems");
     add("dbo.VwAIMstItems");
     add("dbo.VwAISalesData");
   }
-  if (/\b(transaction|transactions|invoice|bill|bills)\b/.test(q)) {
+
+  // ── Date-based sales queries (today/yesterday/this week/month/year/last N days) ─
+  const isDateQuery = /\b(today|yesterday|this\s*week|last\s*week|this\s*month|last\s*month|this\s*year|last\s*year|this\s*quarter|last\s*\d+\s*days?|daily|weekly|monthly|yearly|annual)\b/.test(q);
+  const isSalesContext = /\b(sale|sales|invoice|transaction|revenue|amount|order|bill)\b/.test(q);
+  if (isDateQuery && isSalesContext) {
     add("dbo.VwAISalesData");
   }
-  if (/\b(trend|monthly|daily|week|year|yoy|mom)\b/.test(q) && /\b(sales|revenue|amount)\b/.test(q)) {
+
+  // ── General sales / invoices / transactions ────────────────────────────────
+  if (/\b(transaction|transactions|invoice|invoices|bill|bills|order|orders)\b/.test(q) &&
+      !/\b(purchase|vendor|supplier)\b/.test(q)) {
     add("dbo.VwAISalesData");
   }
+
+  // ── Sales trend / time-series ─────────────────────────────────────────────
+  if (/\b(trend|monthly trend|daily trend|weekly trend|yoy|mom|year.on.year|month.on.month)\b/.test(q) &&
+      /\b(sales|revenue|amount)\b/.test(q)) {
+    add("dbo.VwAISalesData");
+  }
+
+  // ── Average order value ────────────────────────────────────────────────────
+  if (/\b(average order value|aov|avg order|average basket)\b/.test(q)) {
+    add("dbo.VwAISalesData");
+  }
+
+  // ── Top N anything sales-related ──────────────────────────────────────────
+  if (/\b(top\s*\d+|highest|best performing|top selling|most sold)\b/.test(q) &&
+      /\b(sales|revenue|amount|product|customer|branch|salesperson)\b/.test(q) &&
+      !/\b(purchase|vendor|supplier)\b/.test(q)) {
+    add("dbo.VwAISalesData");
+  }
+
   return out;
 }
 
@@ -134,39 +178,137 @@ function buildIntentGuidance(question) {
   const lines = [];
   const has = (re) => re.test(q);
 
-  if (has(/\b(product|products|item|items|sku|article)\b/) && has(/\b(sales|revenue|amount|top|highest|rank)\b/)) {
+  // ── Product / item names ────────────────────────────────────────────────
+  if (has(/\b(product|products|item|items|sku|article)\b/) && has(/\b(sales|revenue|amount|top|highest|rank|best)\b/)) {
     lines.push(
-      "- If ProductName is requested, join sales with item master by ItemId and return readable name columns when available."
+      "- Return readable product/item name (Description, ArticleShortName, ItemCode) by joining the item master on ItemId. Do NOT return only ItemId."
     );
   }
-  if (has(/\b(customer|customers|buyer|buyers)\b/) && has(/\b(top|highest|sales|amount|revenue|value)\b/)) {
+
+  // ── Customer ranking ────────────────────────────────────────────────────
+  if (has(/\b(customer|customers|buyer|buyers|client)\b/) && has(/\b(top|highest|sales|amount|revenue|value|ranking)\b/)) {
     lines.push(
-      "- For customer ranking, aggregate SaleNetAmount by customer and include customer details from customer master when available."
+      "- For customer ranking: aggregate SaleNetAmount by CustomerId/CustomerName. Include customer name/details from customer master view when available."
     );
   }
-  if (has(/\b(vendor|supplier|purchase)\b/) && has(/\b(top|highest|amount|value|report)\b/)) {
+
+  // ── Vendor / supplier purchase ranking ─────────────────────────────────
+  if (has(/\b(vendor|supplier)\b/) && has(/\b(top|highest|amount|value|report|purchase|ranking)\b/)) {
     lines.push(
-      "- For vendor purchase ranking, use amount/value/net cost columns; do not rank by quantity unless the user asks for quantity."
+      "- For vendor purchase ranking: use the amount/value/net-cost column from the purchase view, NOT the quantity column. Only use quantity if user explicitly asks for it."
     );
   }
-  if (has(/\b(average order value|aov)\b/)) {
+
+  // ── Average order value ─────────────────────────────────────────────────
+  if (has(/\b(average order value|aov|avg order|average basket)\b/)) {
     lines.push(
-      "- For average order value, compute order totals per InvoiceId first, then average those totals by the requested dimension."
+      "- For average order value: step 1 — SUM(SaleNetAmount) per InvoiceId to get each order's total. Step 2 — AVG() of those order totals, grouped by the requested dimension (branch, region, etc.)."
     );
   }
-  if (has(/\b(zero sales|no sales|without sales)\b/) && has(/\b(branch|branches)\b/)) {
+
+  // ── Zero / no sales branches ────────────────────────────────────────────
+  if (has(/\b(zero sales|no sales|without sales|inactive branch|didn'?t sell)\b/) && has(/\b(branch|branches|store|outlet)\b/)) {
     lines.push(
-      "- For zero-sales branches, start from branch master and LEFT JOIN sales, then filter branches with no matching sales in the period."
+      "- For zero-sales branches: SELECT all branches from the branch master view, LEFT JOIN sales data for the date window, then WHERE the sales join key IS NULL (or HAVING COUNT(sales)=0)."
     );
   }
-  if (has(/\b(today|yesterday|last\s*7|this month|last month|last \d+ days)\b/)) {
-    lines.push("- Apply the requested time filter directly on the date column from the focused sales/purchase table.");
+
+  // ── Date-scoped: today ───────────────────────────────────────────────────
+  if (has(/\btoday('?s?)?\b/)) {
+    lines.push(
+      "- For today's data: WHERE DateCol >= CAST(GETDATE() AS DATE) AND DateCol < DATEADD(day,1,CAST(GETDATE() AS DATE)). Replace DateCol with the exact date column from the focused schema."
+    );
+  }
+
+  // ── Date-scoped: yesterday ──────────────────────────────────────────────
+  if (has(/\byesterday('?s?)?\b/)) {
+    lines.push(
+      "- For yesterday's data: WHERE DateCol >= DATEADD(day,-1,CAST(GETDATE() AS DATE)) AND DateCol < CAST(GETDATE() AS DATE)."
+    );
+  }
+
+  // ── Date-scoped: last N days ─────────────────────────────────────────────
+  const lastNMatch = q.match(/\blast\s*(\d+)\s*days?\b/);
+  if (lastNMatch) {
+    lines.push(
+      `- For last ${lastNMatch[1]} days: WHERE DateCol >= DATEADD(day,-${lastNMatch[1]},CAST(GETDATE() AS DATE)). NEVER subtract integers from dates with "-".`
+    );
+  }
+
+  // ── Date-scoped: this week / last 7 days ────────────────────────────────
+  if (has(/\b(this\s*week|last\s*7\s*days?|last seven)\b/)) {
+    lines.push(
+      "- For this week / last 7 days: WHERE DateCol >= DATEADD(day,-7,CAST(GETDATE() AS DATE))."
+    );
+  }
+
+  // ── Date-scoped: this month ──────────────────────────────────────────────
+  if (has(/\bthis\s*month\b/)) {
+    lines.push(
+      "- For this month: WHERE YEAR(DateCol)=YEAR(GETDATE()) AND MONTH(DateCol)=MONTH(GETDATE())."
+    );
+  }
+
+  // ── Date-scoped: last month ──────────────────────────────────────────────
+  if (has(/\blast\s*month\b/)) {
+    lines.push(
+      "- For last month: WHERE YEAR(DateCol)=YEAR(DATEADD(month,-1,GETDATE())) AND MONTH(DateCol)=MONTH(DATEADD(month,-1,GETDATE()))."
+    );
+  }
+
+  // ── Date-scoped: this year ───────────────────────────────────────────────
+  if (has(/\bthis\s*year\b/)) {
+    lines.push(
+      "- For this year: WHERE YEAR(DateCol)=YEAR(GETDATE())."
+    );
+  }
+
+  // ── Date-scoped: last year ───────────────────────────────────────────────
+  if (has(/\blast\s*year\b/)) {
+    lines.push(
+      "- For last year: WHERE YEAR(DateCol)=YEAR(GETDATE())-1."
+    );
+  }
+
+  // ── Date-scoped: this quarter ────────────────────────────────────────────
+  if (has(/\b(this\s*quarter|current\s*quarter)\b/)) {
+    lines.push(
+      "- For this quarter: WHERE DateCol >= DATEADD(quarter,DATEDIFF(quarter,0,GETDATE()),0) AND DateCol < DATEADD(quarter,DATEDIFF(quarter,0,GETDATE())+1,0)."
+    );
+  }
+
+  // ── Monthly trend / time-series ──────────────────────────────────────────
+  if (has(/\b(monthly trend|sales trend|trend|monthly sales|month.by.month|over time)\b/)) {
+    lines.push(
+      "- For monthly trend: GROUP BY YEAR(DateCol), MONTH(DateCol) — or FORMAT(DateCol,'yyyy-MM') — and ORDER BY year/month ascending. Use TOP (N) only if the user asks for a limited range."
+    );
+  }
+
+  // ── Salesperson performance ──────────────────────────────────────────────
+  if (has(/\b(salesperson|sales rep|sales agent)\b/) && has(/\b(top|highest|revenue|ranking|best|performance)\b/)) {
+    lines.push(
+      "- For salesperson ranking: aggregate SaleNetAmount by SalesPersonId/SalesPersonName. Return the readable name from salesperson master when available."
+    );
+  }
+
+  // ── Low stock ────────────────────────────────────────────────────────────
+  if (has(/\b(low stock|low inventory|reorder|out of stock|less than|minimum stock)\b/)) {
+    lines.push(
+      "- For low stock: filter where the stock quantity column is less than the reorder/minimum level column, or less than the threshold the user specifies."
+    );
+  }
+
+  // ── Branch performance comparison ───────────────────────────────────────
+  if (has(/\b(branch|branches)\b/) && has(/\b(performance|comparison|compare|ranking|top|best)\b/)) {
+    lines.push(
+      "- For branch performance: GROUP BY BranchId/BranchName and aggregate SaleNetAmount. Return branch name for readability."
+    );
   }
 
   if (!lines.length) {
     return "";
   }
-  return `\n\nIntent guidance (must follow if relevant):\n${lines.join("\n")}`;
+  return `\n\nIntent guidance (must follow):\n${lines.join("\n")}`;
 }
 
 /**
@@ -296,6 +438,14 @@ app.use((req, res, next) => {
 
 /** Optional RBAC: X-User-Email + users-config.json when RBAC_ENABLED=1 */
 app.use(rbac.rbacMiddleware);
+
+/** Landing page at root — serves index.html. Not under /api/ — skips API key + RBAC. */
+app.get("/", (_req, res) => {
+  res.sendFile(path.join(__dirname, "index.html"));
+});
+app.get("/index.html", (_req, res) => {
+  res.sendFile(path.join(__dirname, "index.html"));
+});
 
 /** Web dashboard (static HTML next to this file). Not under /api/ — skips API key + RBAC. */
 app.get("/dashboard", (_req, res) => {
@@ -1656,6 +1806,7 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
     const asksAov = has(/\b(average order value|aov)\b/);
     if (asksAov) {
       if (!sqlHas(/\bavg\s*\(/) || !sqlHas(/\binvoiceid\b/)) {
+
         out.push("Average order value should average invoice-level totals (InvoiceId-based).");
       }
     }
@@ -1668,11 +1819,21 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
       }
     }
 
-    const asksDateScoped = has(/\b(today|yesterday|last\s*\d+\s*days|last\s*7|this month|last month|this year)\b/);
+    const asksDateScoped = has(/\b(today|yesterday|last\s*\d+\s*days?|last\s*7|last\s*30|last\s*90|this\s*week|this\s*month|last\s*month|this\s*year|last\s*year|this\s*quarter)\b/);
     if (asksDateScoped) {
-      const hasDatePredicate = sqlHas(/\bwhere\b[\s\S]*\b(invoice|purchase|doc|date|dt)\b/) && sqlHas(/\b(getdate|dateadd|year\s*\(|month\s*\()/);
-      if (!hasDatePredicate) {
-        out.push("Date-scoped question should include a proper SQL Server date predicate.");
+      // Accept date predicates in WHERE *or* JOIN ON clauses (both are valid T-SQL).
+      const hasDateFunction = sqlHas(/\b(getdate\s*\(|dateadd\s*\(|year\s*\(\s*getdate|month\s*\(\s*getdate|datepart\s*\()/);
+      const hasDateColumn = /invoicedt|invoicedate|purchasedt|purchasedate|docdt|docdate|transdt|saledt|entrydt|\bdate\b|\bdt\b/.test(s);
+      if (!hasDateFunction) {
+        out.push(
+          "Date-scoped question must use SQL Server date functions: DATEADD(day,-N,CAST(GETDATE() AS DATE)). " +
+          "Do NOT subtract integers from dates with '-'. Put the date filter in WHERE or JOIN ON clause."
+        );
+      } else if (!hasDateColumn) {
+        out.push(
+          "Date-scoped question should filter on a date column (e.g. InvoiceDt, PurchaseDt, DocDt). " +
+          "Check the FOCUSED TABLE columns list and use the correct date column name."
+        );
       }
     }
 
@@ -1683,13 +1844,14 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
   async function runWithAutoRetry(firstSql) {
     let sqlAttempt = firstSql;
     let lastMsg = "";
-    for (let attempt = 0; attempt < 3; attempt++) {
+    const MAX_ATTEMPTS = 4;
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       const semanticIssues = semanticSqlIssues(question, sqlAttempt);
       if (semanticIssues.length) {
         lastMsg = `[semantic_mismatch] ${semanticIssues.join(" | ")}`;
-        if (attempt >= 2) {
+        if (attempt >= MAX_ATTEMPTS - 1) {
           const combined = new Error(
-            `[SQL rejected by semantic guard after 3 attempt(s)] ${lastMsg}\n(First SQL: ${String(firstSql).slice(0, 200)}…)`
+            `[SQL rejected by semantic guard after ${MAX_ATTEMPTS} attempt(s)] ${lastMsg}\n(First SQL: ${String(firstSql).slice(0, 200)}…)`
           );
           combined.originalSql = firstSql;
           combined.retrySql = sqlAttempt;
@@ -1697,9 +1859,16 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
         }
         console.warn("[adaptive] semantic mismatch – auto-retry", attempt + 1, lastMsg.slice(0, 220));
         const retryQuestion =
-          `${lastMsg}\n` +
-          `Regenerate ONE SELECT only. Match intent exactly. ` +
-          `Use ONLY columns from focused schema. ` +
+          `[PREVIOUS SQL REJECTED — REASON]: ${lastMsg}\n\n` +
+          `Fix the issue above and regenerate ONE SELECT statement only. Rules:\n` +
+          `- Use ONLY column names from the FOCUSED TABLE block in the schema. Never invent columns.\n` +
+          `- For date filters: always use DATEADD(day,-N,CAST(GETDATE() AS DATE)). NEVER subtract integers from dates with "-".\n` +
+          `- Date filter may appear in WHERE or in a JOIN ON clause — both are valid.\n` +
+          `- "Today": InvoiceDt >= CAST(GETDATE() AS DATE) AND InvoiceDt < DATEADD(day,1,CAST(GETDATE() AS DATE))\n` +
+          `- "Yesterday": InvoiceDt >= DATEADD(day,-1,CAST(GETDATE() AS DATE)) AND InvoiceDt < CAST(GETDATE() AS DATE)\n` +
+          `- "Last 7 days": InvoiceDt >= DATEADD(day,-7,CAST(GETDATE() AS DATE))\n` +
+          `- "This month": YEAR(InvoiceDt)=YEAR(GETDATE()) AND MONTH(InvoiceDt)=MONTH(GETDATE())\n` +
+          `- Replace InvoiceDt with the actual date column from the focused schema.\n` +
           `Original question: ${guidedQuestion}`;
         try {
           sqlAttempt = await nlToSelectSql({
@@ -1735,9 +1904,9 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
             : err;
           throw e;
         }
-        if (attempt >= 2) {
+        if (attempt >= MAX_ATTEMPTS - 1) {
           const combined = new Error(
-            `[SQL failed after 3 attempt(s)] ${lastMsg}\n(First SQL: ${String(firstSql).slice(0, 200)}…)`
+            `[SQL failed after ${MAX_ATTEMPTS} attempt(s)] ${lastMsg}\n(First SQL: ${String(firstSql).slice(0, 200)}…)`
           );
           combined.originalSql = firstSql;
           combined.retrySql = sqlAttempt;
@@ -1745,10 +1914,16 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
         }
         console.warn("[adaptive] SQL error – auto-retry", attempt + 1, lastMsg.slice(0, 180));
         const retryQuestion =
-          `[SQL failed: ${lastMsg.slice(0, 450)}]\n` +
-          `Regenerate ONE SELECT only. Rules: use ONLY column names from the FOCUSED TABLE / schema lists. ` +
-          `Never use NetAmount unless listed. For dates use DATEADD(day,N,CAST(GETDATE() AS DATE)) — never subtract integers from dates with "-". ` +
-          `For "this week" use InvoiceDt >= DATEADD(day,-7,CAST(GETDATE() AS DATE)) unless the schema shows a better date column. ` +
+          `[SQL EXECUTION FAILED — ERROR]: ${lastMsg.slice(0, 450)}\n\n` +
+          `Fix the error above and regenerate ONE SELECT only. Follow ALL these rules:\n` +
+          `- Use ONLY column names from the FOCUSED TABLE block in the schema. Check exact spelling.\n` +
+          `- NEVER invent columns: not NetAmount, not InvCategoryName, not ProductName unless listed.\n` +
+          `- Invalid column name error → find the correct column name in the FOCUSED TABLE block.\n` +
+          `- Operand type clash → you used date arithmetic with "-" or "+". Fix: use DATEADD(day,-N,CAST(GETDATE() AS DATE)).\n` +
+          `- Ambiguous column name → qualify every column with its table alias (e.g. s.InvoiceDt, b.BranchId).\n` +
+          `- For dates: "today" → DateCol >= CAST(GETDATE() AS DATE) AND DateCol < DATEADD(day,1,CAST(GETDATE() AS DATE))\n` +
+          `- For dates: "last 7 days" → DateCol >= DATEADD(day,-7,CAST(GETDATE() AS DATE))\n` +
+          `- For dates: "this month" → YEAR(DateCol)=YEAR(GETDATE()) AND MONTH(DateCol)=MONTH(GETDATE())\n` +
           `Original question: ${guidedQuestion}`;
         try {
           sqlAttempt = await nlToSelectSql({
