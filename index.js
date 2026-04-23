@@ -1,5 +1,6 @@
 require("dotenv").config({ quiet: true });
 const path = require("path");
+const fs = require("fs");
 const http = require("http");
 const express = require("express");
 const sql = require("mssql");
@@ -453,6 +454,19 @@ app.get("/dashboard", (_req, res) => {
 });
 app.get("/dashboard.html", (_req, res) => {
   res.sendFile(path.join(__dirname, "dashboard.html"));
+});
+
+/**
+ * Google Search Console HTML file verification. Must be at site root, public (no API key).
+ * If Search Console gives a new file name, add that file next to this script (do not change contents).
+ */
+app.get(/^\/(google[0-9a-z]+\.html)$/i, (req, res, next) => {
+  const name = req.params[0];
+  if (!name) return next();
+  const file = path.join(__dirname, name);
+  if (!fs.existsSync(file)) return next();
+  res.type("text/html; charset=utf-8");
+  res.sendFile(file);
 });
 
 /* ── Legal & support pages (required for Workspace Marketplace listing) ── */
