@@ -859,7 +859,21 @@ function baseEchartsOption(themeTokens, opts = {}) {
 /* ═══════════════════════════════════════════════
    BAR CHART (smart: vertical when ≤8 rows, horizontal otherwise)
 ═══════════════════════════════════════════════ */
-function BarChart({ rows, labelCol, valueCols, title }) {
+/* Format ISO timestamps and long date strings into short readable labels */
+function fmtLabel(v) {
+  if (!v) return '';
+  const s = String(v);
+  /* ISO date/datetime: 2023-05-16T00:00:00... or 2023-05-16 */
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+    try {
+      const d = new Date(s);
+      if (!isNaN(d)) return d.toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'2-digit' });
+    } catch {}
+  }
+  return s.length > 20 ? s.slice(0, 19) + '…' : s;
+}
+
+function BarChart({ rows, labelCol, valueCols, title, forceVertical = false }) {
   const [, force] = useState(0);
   useEffect(() => {
     const fn = () => force(x => x + 1);
@@ -869,10 +883,15 @@ function BarChart({ rows, labelCol, valueCols, title }) {
 
   const t = buildEchartsTheme();
   const n = rows.length;
-  const avgLabelLen = rows.reduce((s, r) => s + String(r[labelCol] ?? '').length, 0) / Math.max(n, 1);
-  const horizontal = n > 8 || avgLabelLen > 9;
 
-  const labels = rows.map(r => String(r[labelCol] ?? ''));
+  /* Format labels — this also shortens ISO dates before measuring length */
+  const rawLabels  = rows.map(r => String(r[labelCol] ?? ''));
+  const isDateCol  = rawLabels.some(v => /^\d{4}-\d{2}-\d{2}/.test(v));
+  const labels     = rawLabels.map(fmtLabel);
+
+  const avgLabelLen = labels.reduce((s, v) => s + v.length, 0) / Math.max(n, 1);
+  /* Date columns → always vertical. Long-label non-date columns → horizontal. */
+  const horizontal = !forceVertical && !isDateCol && (n > 12 || avgLabelLen > 12);
   const series = valueCols.map((k, i) => ({
     name: k,
     type: 'bar',
@@ -896,7 +915,7 @@ function BarChart({ rows, labelCol, valueCols, title }) {
   const catAxis = {
     type: 'category',
     data: labels,
-    axisLabel: { color: t.textMuted, fontSize: 11, formatter: v => v.length > 18 ? v.slice(0, 17) + '…' : v },
+    axisLabel: { color: t.textMuted, fontSize: 11, rotate: (!horizontal && n > 6) ? 30 : 0, formatter: v => fmtLabel(v) },
     axisLine: { lineStyle: { color: t.gridStrong } },
     axisTick: { show: false },
     inverse: horizontal,
@@ -1389,6 +1408,239 @@ function ExportXLSX({ rows, filename = "export.xlsx", sheetName = "Data" }) {
 /* ═══════════════════════════════════════════════
    HOME / OVERVIEW PANEL
 ═══════════════════════════════════════════════ */
+/* ═══════════════════════════════════════════════════════════════
+   SALES PERIOD PANEL — Today / MTD / QTD / YTD / Last 6M
+   with switchable Group-by: Branch | Department | Category | Date
+═══════════════════════════════════════════════════════════════ */
+
+/* Convert JS Date to dd.mm.yyyy which the API filter expects */
+function toDMY(d) {
+  const dd = String(d.getDate()).padStart(2,'0');
+  const mm = String(d.getMonth()+1).padStart(2,'0');
+  return `${dd}.${mm}.${d.getFullYear()}`;
+}
+
+function getPeriodRange(period) {
+  const now  = new Date();
+  const today = toDMY(now);
+  let from;
+  switch (period) {
+    case 'today': from = today; break;
+    case 'mtd':   from = toDMY(new Date(now.getFullYear(), now.getMonth(), 1)); break;
+    case 'qtd': {
+      const qStart = Math.floor(now.getMonth() / 3) * 3;
+      from = toDMY(new Date(now.getFullYear(), qStart, 1)); break;
+    }
+    case 'ytd': {
+      /* Indian fiscal year: Apr 1 */
+      const fyYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+      from = toDMY(new Date(fyYear, 3, 1)); break;
+    }
+    case '6m': {
+      const d = new Date(now); d.setMonth(d.getMonth() - 6); d.setDate(1);
+      from = toDMY(d); break;
+    }
+    default: from = today;
+  }
+  return { from, to: today };
+}
+
+/* Aggregate raw rows by a grouping column, summing a value column */
+function aggregateBy(rows, groupCol, valueCol) {
+  if (!groupCol || !rows.length) return [];
+  const map = {};
+  rows.forEach(r => {
+    const key = String(r[groupCol] ?? 'Unknown').trim() || 'Unknown';
+    const val = parseFloat(r[valueCol]) || 0;
+    map[key] = (map[key] || 0) + val;
+  });
+  return Object.entries(map)
+    .map(([label, value]) => ({ label, value }))
+    .sort((a, b) => b.value - a.value);
+}
+
+/* Aggregate by date column, summing value column */
+function aggregateByDate(rows, dateCol, valueCol) {
+  if (!dateCol || !rows.length) return [];
+  const map = {};
+  rows.forEach(r => {
+    const raw = String(r[dateCol] ?? '').slice(0, 10); /* keep YYYY-MM-DD */
+    const val = parseFloat(r[valueCol]) || 0;
+    map[raw] = (map[raw] || 0) + val;
+  });
+  return Object.entries(map)
+    .sort(([a],[b]) => a.localeCompare(b))
+    .map(([label, value]) => ({ label, value }));
+}
+
+const PERIODS = [
+  { key: 'today', label: "Today" },
+  { key: 'mtd',   label: "MTD"   },
+  { key: 'qtd',   label: "QTD"   },
+  { key: 'ytd',   label: "YTD"   },
+  { key: '6m',    label: "Last 6M"},
+];
+
+const GROUP_OPTIONS = [
+  { key: 'branch', label: "Branch",     col: "BranchAlias"          },
+  { key: 'dept',   label: "Department", col: "DepartmentShortName"  },
+  { key: 'cat',    label: "Category",   col: "CategoryShortName"    },
+  { key: 'date',   label: "Date-wise",  col: null /* special */      },
+];
+
+function SalesPeriodPanel({ auth }) {
+  const [period,   setPeriod]   = useState('mtd');
+  const [groupBy,  setGroupBy]  = useState('branch');
+  const [loading,  setLoading]  = useState(false);
+  const [rows,     setRows]     = useState(null);
+  const [error,    setError]    = useState('');
+  const [config,   setConfig]   = useState(null);
+
+  /* Detect which dataset is sales and what value col to use */
+  useEffect(() => {
+    apiFetch('/api/connector-config', { token: auth.token })
+      .then(d => setConfig(d)).catch(() => {});
+  }, [auth.token]);
+
+  const salesDataset = useMemo(() => {
+    if (!config?.datasets) return null;
+    return config.datasets.find(d =>
+      /sales|invoice|vwai/i.test(d.key) || /sales|invoice/i.test(d.objectName)
+    ) || config.datasets[0];
+  }, [config]);
+
+  /* Best numeric column for aggregation */
+  const valueCol = useMemo(() => {
+    if (!rows?.length) return null;
+    const preferred = ['SaleNetAmount','NetAmount','Amount','SalesAmount','Revenue','Total','Value'];
+    const keys = Object.keys(rows[0]);
+    return preferred.find(p => keys.some(k => k.toLowerCase() === p.toLowerCase()))
+      || keys.find(k => /amount|net|sale|revenue|total|value/i.test(k) && isNumericCol(rows, k))
+      || keys.find(k => isNumericCol(rows, k));
+  }, [rows]);
+
+  /* Date column detection */
+  const dateCol = useMemo(() => {
+    if (!rows?.length) return null;
+    const keys = Object.keys(rows[0]);
+    return keys.find(k => /invoicedt|date|dt|day|created/i.test(k)) || null;
+  }, [rows]);
+
+  async function load(p, g) {
+    if (!salesDataset) return;
+    setLoading(true); setError(''); setRows(null);
+    const { from, to } = getPeriodRange(p || period);
+    const params = new URLSearchParams({ limit: '5000', from, to });
+    try {
+      const data = await apiFetch(
+        `/api/dataset/${encodeURIComponent(salesDataset.key)}?${params}`,
+        { token: auth.token }
+      );
+      setRows(Array.isArray(data) ? data : []);
+    } catch(e) { setError(e.message); }
+    finally { setLoading(false); }
+  }
+
+  useEffect(() => { if (salesDataset) load(); }, [salesDataset]);
+
+  function handlePeriod(p) { setPeriod(p); load(p, groupBy); }
+
+  /* Build chart rows from raw data */
+  const chartRows = useMemo(() => {
+    if (!rows?.length || !valueCol) return [];
+    const g = GROUP_OPTIONS.find(o => o.key === groupBy);
+    if (groupBy === 'date') {
+      const agg = aggregateByDate(rows, dateCol, valueCol);
+      return agg.map(r => ({ label: r.label, [valueCol]: r.value }));
+    }
+    const agg = aggregateBy(rows, g?.col, valueCol);
+    return agg.slice(0, 20).map(r => ({ label: r.label, [valueCol]: r.value }));
+  }, [rows, groupBy, valueCol, dateCol]);
+
+  const total = useMemo(() => {
+    if (!rows?.length || !valueCol) return 0;
+    return rows.reduce((s, r) => s + (parseFloat(r[valueCol]) || 0), 0);
+  }, [rows, valueCol]);
+
+  const periodLabel = PERIODS.find(p => p.key === period)?.label || period;
+  const { from, to } = getPeriodRange(period);
+
+  /* Pill style helper */
+  const pill = (active) => ({
+    padding: '5px 14px', borderRadius: 20, border: 'none', cursor: 'pointer',
+    fontSize: 12, fontWeight: 700, transition: 'all 0.15s',
+    background: active ? 'var(--brand,#2563eb)' : 'var(--bg-muted,#f1f5f9)',
+    color: active ? '#fff' : 'var(--text-muted,#64748b)',
+    boxShadow: active ? '0 2px 8px rgba(99,102,241,.3)' : 'none',
+  });
+
+  return (
+    <div className="card p-5 space-y-4 fade-in">
+      {/* Header */}
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <div>
+          <h3 className="font-bold text-base" style={{color:'var(--text-strong)'}}>📈 Sales Analytics</h3>
+          <p className="text-xs mt-0.5" style={{color:'var(--text-muted)'}}>
+            {from} → {to} · {rows ? rows.length.toLocaleString() + ' transactions' : ''}
+          </p>
+        </div>
+        {rows && valueCol && (
+          <div style={{textAlign:'right'}}>
+            <div className="font-extrabold text-xl" style={{color:'var(--brand)'}}>
+              ₹{total.toLocaleString('en-IN', {maximumFractionDigits:0})}
+            </div>
+            <div className="text-xs" style={{color:'var(--text-muted)'}}>{periodLabel} — {valueCol}</div>
+          </div>
+        )}
+      </div>
+
+      {/* Period tabs */}
+      <div style={{display:'flex', gap:6, flexWrap:'wrap'}}>
+        {PERIODS.map(({ key, label }) => (
+          <button key={key} style={pill(period === key)} onClick={() => handlePeriod(key)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* Group-by tabs */}
+      <div style={{display:'flex', gap:6, flexWrap:'wrap', alignItems:'center'}}>
+        <span className="text-xs font-semibold" style={{color:'var(--text-muted)'}}>Group by:</span>
+        {GROUP_OPTIONS.map(({ key, label }) => (
+          <button key={key} style={{...pill(groupBy === key), padding:'4px 11px', fontSize:11}}
+            onClick={() => setGroupBy(key)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {error && <Alert type="error" msg={error} onClose={() => setError('')} />}
+
+      {loading && (
+        <div className="flex items-center gap-2 py-4" style={{color:'var(--text-muted)'}}>
+          <Spinner size={16}/><span className="text-sm">Loading {periodLabel} data…</span>
+        </div>
+      )}
+
+      {!loading && chartRows.length > 0 && valueCol && (
+        <BarChart
+          rows={chartRows}
+          labelCol="label"
+          valueCols={[valueCol]}
+          title={`${periodLabel} Sales by ${GROUP_OPTIONS.find(o=>o.key===groupBy)?.label}`}
+          forceVertical={groupBy !== 'branch' || chartRows.length <= 10}
+        />
+      )}
+
+      {!loading && rows && rows.length === 0 && (
+        <p className="text-sm py-4 text-center" style={{color:'var(--text-muted)'}}>
+          No sales data found for {periodLabel} ({from} → {to})
+        </p>
+      )}
+    </div>
+  );
+}
+
 function HomePanel({ auth, onNavigate }) {
   const [connectorConfig, setConnectorConfig] = useState(null);
   const history = useMemo(() => { try { return JSON.parse(localStorage.getItem("erp_ai_history") || "[]"); } catch { return []; } }, []);
@@ -1478,6 +1730,9 @@ function HomePanel({ auth, onNavigate }) {
           </div>
         ))}
       </div>
+
+      {/* ── Sales Period Analytics ── */}
+      {auth.features?.includes('data') && <SalesPeriodPanel auth={auth} />}
 
       {/* ── Quick Actions ── */}
       <div>
