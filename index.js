@@ -871,7 +871,10 @@ async function runFilteredDatasetQuery(pool, table, datasetKey, limit, query) {
 let poolPromise = null;
 function getPool() {
   if (!poolPromise) {
-    poolPromise = sql.connect(getDbConfig());
+    poolPromise = sql.connect(getDbConfig()).catch((err) => {
+      poolPromise = null; // allow a fresh connect attempt after transient network / SQL down
+      throw err;
+    });
   }
   return poolPromise;
 }
