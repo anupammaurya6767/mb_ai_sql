@@ -873,7 +873,13 @@ function fmtLabel(v) {
   return s.length > 20 ? s.slice(0, 19) + '…' : s;
 }
 
-function BarChart({ rows, labelCol, valueCols, title, forceVertical = false }) {
+/**
+ * @param {'auto'|'vertical'|'horizontal'} barOrientation
+ *   - auto: long lists → horizontal (categories on Y); short lists → vertical (categories on X)
+ *   - vertical: categories on X axis (classic vertical bars)
+ *   - horizontal: categories on Y axis (horizontal bars)
+ */
+function BarChart({ rows, labelCol, valueCols, title, forceVertical = false, barOrientation = 'auto' }) {
   const [, force] = useState(0);
   useEffect(() => {
     const fn = () => force(x => x + 1);
@@ -891,7 +897,12 @@ function BarChart({ rows, labelCol, valueCols, title, forceVertical = false }) {
 
   const avgLabelLen = labels.reduce((s, v) => s + v.length, 0) / Math.max(n, 1);
   /* Date columns → always vertical. Long-label non-date columns → horizontal. */
-  const horizontal = !forceVertical && !isDateCol && (n > 12 || avgLabelLen > 12);
+  const autoHorizontal = !forceVertical && !isDateCol && (n > 12 || avgLabelLen > 12);
+  const horizontal = barOrientation === 'horizontal'
+    ? true
+    : barOrientation === 'vertical'
+      ? false
+      : autoHorizontal;
   const series = valueCols.map((k, i) => ({
     name: k,
     type: 'bar',
@@ -1130,10 +1141,52 @@ function ChartTypePicker({ active, onChange }) {
   );
 }
 
+/** Bar only: which axis shows category labels (X = vertical bars, Y = horizontal bars). */
+function BarAxisPicker({ active, onChange }) {
+  const opts = [
+    { v: 'auto', label: 'Auto', title: 'Smart: long lists use categories on Y (horizontal bars); short use X' },
+    { v: 'vertical', label: 'Cat. on X', title: 'Vertical bars — category names on the bottom (X axis)' },
+    { v: 'horizontal', label: 'Cat. on Y', title: 'Horizontal bars — category names on the left (Y axis)' },
+  ];
+  return (
+    <div style={{
+      display:'flex', alignItems:'center', gap:6, flexWrap:'wrap', justifyContent:'flex-end',
+    }}>
+      <span style={{ fontSize:10, fontWeight:700, color:'var(--text-muted,#64748b)', textTransform:'uppercase', letterSpacing:'.04em' }}>Bar axis</span>
+      <div style={{
+        display:'flex', gap:2, background:'var(--bg-muted,#f1f5f9)',
+        borderRadius:12, padding:3, flexShrink:0,
+      }}>
+        {opts.map(({ v, label, title: tip }) => {
+          const isActive = active === v;
+          return (
+            <button
+              key={v}
+              onClick={() => onChange(v)}
+              title={tip}
+              style={{
+                padding:'3px 9px', borderRadius:9, border:'none', cursor:'pointer',
+                fontSize:10, fontWeight:700, whiteSpace:'nowrap',
+                background: isActive ? 'var(--chart-axis-active,#0ea5e9)' : 'transparent',
+                color:      isActive ? '#fff' : 'var(--text-muted,#64748b)',
+                transition: 'all 0.15s ease',
+                boxShadow:  isActive ? '0 1px 4px rgba(14,165,233,.35)' : 'none',
+              }}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function SmartChart({ rows, label }) {
   const cfg = useMemo(() => detectChart(rows), [rows]);
   /* User-chosen override; null = trust auto-detect */
   const [override, setOverride] = useState(null);
+  const [barAxis, setBarAxis] = useState('auto');
 
   if (!cfg) return null;
 
@@ -1145,7 +1198,7 @@ function SmartChart({ rows, label }) {
   return (
     <div className="chart-wrapper mt-4 fade-in w-full min-w-0">
       {/* header row */}
-      <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+      <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span style={{fontSize:18}}>{typeIcons[type]}</span>
           <p className="text-sm font-bold truncate" style={{color:'var(--text-strong)'}}>{label || 'Chart'}</p>
@@ -1154,11 +1207,14 @@ function SmartChart({ rows, label }) {
             background:'var(--brand-soft,#eef2ff)', color:'var(--brand,#2563eb)', fontWeight:700,
           }}>{type}{autoLabel}</span>
         </div>
-        <ChartTypePicker active={type} onChange={setOverride} />
+        <div className="flex items-center flex-wrap gap-2 justify-end">
+          {type === 'bar' && <BarAxisPicker active={barAxis} onChange={setBarAxis} />}
+          <ChartTypePicker active={type} onChange={setOverride} />
+        </div>
       </div>
 
       {/* chart area */}
-      {type === 'bar'  && <BarChart  rows={rows} labelCol={cfg.labelCol} valueCols={cfg.valueCols} title={cfg.title} />}
+      {type === 'bar'  && <BarChart  rows={rows} labelCol={cfg.labelCol} valueCols={cfg.valueCols} title={cfg.title} barOrientation={barAxis} />}
       {type === 'line' && <LineChart rows={rows} labelCol={cfg.labelCol} valueCols={cfg.valueCols} title={cfg.title} />}
       {type === 'pie'  && <PieChart  rows={rows} labelCol={cfg.labelCol} valueCol={pieValCol}      title={cfg.title} />}
     </div>
