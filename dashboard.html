@@ -1523,10 +1523,14 @@ function aggregateBy(rows, groupCol, valueCol) {
   if (!groupCol || !rows.length) return [];
   const map = {};
   rows.forEach(r => {
-    const key = String(r[groupCol] ?? 'Unknown').trim() || 'Unknown';
+    const key = String(r[groupCol] ?? '').trim();
+    if (!key || /^unknown$/i.test(key) || /^n\/?a$/i.test(key) || /^null$/i.test(key)) return;
     const val = parseFloat(r[valueCol]) || 0;
     map[key] = (map[key] || 0) + val;
   });
+  if (!Object.keys(map).length) {
+    return [{ label: "No mapped values", value: 0 }];
+  }
   return Object.entries(map)
     .map(([label, value]) => ({ label, value }))
     .sort((a, b) => b.value - a.value);
@@ -2377,6 +2381,7 @@ function AIQueryPanel({ auth, initialContext }) {
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-slate-500">From</span>
             <input
               type="date"
               value={queryFromDate}
@@ -2384,6 +2389,7 @@ function AIQueryPanel({ auth, initialContext }) {
               className="input-base text-xs"
               title="From date (optional)"
             />
+            <span className="text-xs font-semibold text-slate-500">To</span>
             <input
               type="date"
               value={queryToDate}
@@ -2414,6 +2420,7 @@ function AIQueryPanel({ auth, initialContext }) {
 
             const [drill, setDrill] = [result._drill || {}, (next) => setResult(prev => ({ ...prev, _drill: next }))];
             const [barAxis, setBarAxis] = [result._barAxis || "auto", (next) => setResult(prev => ({ ...prev, _barAxis: next }))];
+            const [activeView, setActiveView] = [result._activeView || (period === "today" ? "branch" : "time"), (next) => setResult(prev => ({ ...prev, _activeView: next }))];
             const drillRows = allRows.filter(r => {
               return Object.entries(drill).every(([k, v]) => String(r[k] ?? '') === String(v));
             });
@@ -2462,7 +2469,14 @@ function AIQueryPanel({ auth, initialContext }) {
                   </div>
                 </div>
 
-                {dateRows.length > 0 && period !== "today" && (
+                <div style={{display:'flex', gap:6, flexWrap:'wrap'}}>
+                  {period !== "today" && <button style={pillStyle(activeView === "time")} onClick={() => setActiveView("time")}>{period === "mtd" || period === "custom" ? "Date-wise" : "Month-wise"}</button>}
+                  <button style={pillStyle(activeView === "branch")} onClick={() => setActiveView("branch")}>Branch</button>
+                  <button style={pillStyle(activeView === "dept")} onClick={() => setActiveView("dept")}>Department</button>
+                  <button style={pillStyle(activeView === "cat")} onClick={() => setActiveView("cat")}>Category</button>
+                </div>
+
+                {dateRows.length > 0 && period !== "today" && activeView === "time" && (
                   <BarChart
                     rows={dateRows}
                     labelCol="label"
@@ -2472,9 +2486,9 @@ function AIQueryPanel({ auth, initialContext }) {
                     barOrientation={barAxis}
                   />
                 )}
-                <BarChart rows={branchRows} labelCol="label" valueCols={[valueCol]} title="BranchAlias-wise Sales" onPointClick={clickFilter("BranchAlias")} barOrientation={barAxis} />
-                <BarChart rows={deptRows} labelCol="label" valueCols={[valueCol]} title="DepartmentShortName-wise Sales" onPointClick={clickFilter("DepartmentShortName")} barOrientation={barAxis} />
-                <BarChart rows={catRows} labelCol="label" valueCols={[valueCol]} title="CategoryShortName-wise Sales" onPointClick={clickFilter("CategoryShortName")} barOrientation={barAxis} />
+                {activeView === "branch" && <BarChart rows={branchRows} labelCol="label" valueCols={[valueCol]} title="BranchAlias-wise Sales" onPointClick={clickFilter("BranchAlias")} barOrientation={barAxis} />}
+                {activeView === "dept" && <BarChart rows={deptRows} labelCol="label" valueCols={[valueCol]} title="DepartmentShortName-wise Sales" onPointClick={clickFilter("DepartmentShortName")} barOrientation={barAxis} />}
+                {activeView === "cat" && <BarChart rows={catRows} labelCol="label" valueCols={[valueCol]} title="CategoryShortName-wise Sales" onPointClick={clickFilter("CategoryShortName")} barOrientation={barAxis} />}
               </div>
             );
           })()}
