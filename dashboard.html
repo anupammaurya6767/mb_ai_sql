@@ -1519,13 +1519,50 @@ function getPeriodRange(period) {
   return { from, to: today };
 }
 
+/* Strip ZWSP/BOM; trim — category keys from SQL often have invisible chars */
+function stripInvisible(s) {
+  return String(s ?? '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+}
+/**
+ * Placeholder / junk dimension values to exclude from bar charts (and from summing as a named bucket).
+ * Covers exact "Unknown", common misspellings, N/A, and SQL null sentinels.
+ */
+function isJunkGroupKey(s) {
+  const key = stripInvisible(s);
+  if (!key) return true;
+  const low = key.toLowerCase();
+  if (/^n\/?a$/i.test(key) || /^#n\/?a$/i.test(key)) return true;
+  if (low === 'null' || low === 'none' || low === 'undefined' || low === '?' || low === '—' || low === '-') return true;
+  if (low === 'not applicable' || low === 'not available' || low === 'tbd' || low === 'tbc') return true;
+  const compact = low.replace(/[^a-z0-9]/g, '');
+  if (compact.length === 0) return true;
+  if (compact === 'na' || compact === 'null' || compact === 'none') return true;
+  if (compact === 'unknown' || compact === 'unkown' || compact === 'unkonw' || compact === 'unknwn' || compact === 'unknow') return true;
+  if (/^unknown(\b|_|$)/i.test(low)) return true;
+  return false;
+}
+
+/** Normalize a cell to YYYY-MM-DD for daily buckets; returns '' if not parseable. */
+function toDayKeyFromCell(v) {
+  if (v == null || v === '') return '';
+  if (v instanceof Date && !isNaN(v)) {
+    return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}`;
+  }
+  const s = String(v).trim();
+  if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const d = new Date(s);
+  if (isNaN(d)) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 /* Aggregate raw rows by a grouping column, summing a value column */
 function aggregateBy(rows, groupCol, valueCol) {
   if (!groupCol || !rows.length) return [];
   const map = {};
   rows.forEach(r => {
-    const key = String(r[groupCol] ?? '').trim();
-    if (!key || /^unknown$/i.test(key) || /^n\/?a$/i.test(key) || /^null$/i.test(key)) return;
+    const key = stripInvisible(r[groupCol]);
+    if (isJunkGroupKey(key)) return;
     const val = parseFloat(r[valueCol]) || 0;
     map[key] = (map[key] || 0) + val;
   });
@@ -1542,9 +1579,10 @@ function aggregateByDate(rows, dateCol, valueCol) {
   if (!dateCol || !rows.length) return [];
   const map = {};
   rows.forEach(r => {
-    const raw = String(r[dateCol] ?? '').slice(0, 10); /* keep YYYY-MM-DD */
+    const dayKey = toDayKeyFromCell(r[dateCol]);
+    if (!dayKey) return;
     const val = parseFloat(r[valueCol]) || 0;
-    map[raw] = (map[raw] || 0) + val;
+    map[dayKey] = (map[dayKey] || 0) + val;
   });
   return Object.entries(map)
     .sort(([a],[b]) => a.localeCompare(b))
@@ -2251,6 +2289,10 @@ function AIQueryPanel({ auth, initialContext }) {
   const [history, setHistory]         = useState(() => { try { return JSON.parse(localStorage.getItem("erp_ai_history") || "[]"); } catch { return []; } });
   const [queryFromDate, setQueryFromDate] = useState("");
   const [queryToDate, setQueryToDate] = useState("");
+  /* Sales dashboard (intent) UI — separate from result payload so tab switching always re-renders one chart */
+  const [sdTab, setSdTab]     = useState("branch");
+  const [sdDrill, setSdDrill] = useState({});
+  const [sdBarAxis, setSdBarAxis] = useState("auto");
 
   // Follow-up conversation state
   const [followUp, setFollowUp]       = useState("");         // current follow-up input
@@ -2306,8 +2348,12 @@ function AIQueryPanel({ auth, initialContext }) {
           || null;
         const dateCol = keys.find(k => /invoicedt|date|dt|day|created/i.test(k)) || null;
 
+        setSdTab(salesIntent === "today" ? "branch" : "time");
+        setSdDrill({});
+        setSdBarAxis("auto");
         setResult({
           _question: q,
+          _ts: Date.now(),
           rowCount: dataRows.length,
           data: dataRows,
           salesDashboard: {
@@ -2329,7 +2375,7 @@ function AIQueryPanel({ auth, initialContext }) {
       if (th) body.tableHint = th;
       if (totals) body.includeTotals = true;
       const data = await apiFetch("/api/query/adaptive", { method: "POST", token: auth.token, body });
-      setResult({ ...data, _question: q });   // store originating question alongside result
+      setResult({ ...data, _question: q, _ts: Date.now() });
       addHistory(q);
     } catch (err) { setError(err.message); }
     finally { setLoading(false); }
@@ -2419,9 +2465,9 @@ function AIQueryPanel({ auth, initialContext }) {
             const { valueCol, dateCol, period } = dash;
             if (!valueCol || !allRows.length) return null;
 
-            const [drill, setDrill] = [result._drill || {}, (next) => setResult(prev => ({ ...prev, _drill: next }))];
-            const [barAxis, setBarAxis] = [result._barAxis || "auto", (next) => setResult(prev => ({ ...prev, _barAxis: next }))];
-            const [activeView, setActiveView] = [result._activeView || (period === "today" ? "branch" : "time"), (next) => setResult(prev => ({ ...prev, _activeView: next }))];
+            const drill = sdDrill;
+            const barAxis = sdBarAxis;
+            const activeView = sdTab;
             const drillRows = allRows.filter(r => {
               return Object.entries(drill).every(([k, v]) => String(r[k] ?? '') === String(v));
             });
@@ -2444,10 +2490,12 @@ function AIQueryPanel({ auth, initialContext }) {
             const clickFilter = (col) => (p) => {
               const label = String(p?.name ?? '').trim();
               if (!label) return;
-              const next = { ...drill };
-              if (next[col] === label) delete next[col];
-              else next[col] = label;
-              setDrill(next);
+              setSdDrill((dr) => {
+                const next = { ...dr };
+                if (next[col] === label) delete next[col];
+                else next[col] = label;
+                return next;
+              });
             };
 
             return (
@@ -2455,26 +2503,26 @@ function AIQueryPanel({ auth, initialContext }) {
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <p className="text-sm font-bold text-slate-700">Sales Dashboard View ({dash.from} → {dash.to})</p>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <button style={pillStyle(barAxis === "auto")} onClick={() => setBarAxis("auto")}>Axis: Auto</button>
-                    <button style={pillStyle(barAxis === "vertical")} onClick={() => setBarAxis("vertical")}>Axis: Cat on X</button>
-                    <button style={pillStyle(barAxis === "horizontal")} onClick={() => setBarAxis("horizontal")}>Axis: Cat on Y</button>
+                    <button style={pillStyle(barAxis === "auto")} onClick={() => setSdBarAxis("auto")}>Axis: Auto</button>
+                    <button style={pillStyle(barAxis === "vertical")} onClick={() => setSdBarAxis("vertical")}>Axis: Cat on X</button>
+                    <button style={pillStyle(barAxis === "horizontal")} onClick={() => setSdBarAxis("horizontal")}>Axis: Cat on Y</button>
                     <button style={pillStyle(!!drill.BranchAlias)} onClick={() => {
-                      const next = { ...drill }; delete next.BranchAlias; setDrill(next);
+                      setSdDrill((d) => { const next = { ...d }; delete next.BranchAlias; return next; });
                     }}>BranchAlias: {drill.BranchAlias || "All"}</button>
                     <button style={pillStyle(!!drill.DepartmentShortName)} onClick={() => {
-                      const next = { ...drill }; delete next.DepartmentShortName; setDrill(next);
+                      setSdDrill((d) => { const next = { ...d }; delete next.DepartmentShortName; return next; });
                     }}>DepartmentShortName: {drill.DepartmentShortName || "All"}</button>
                     <button style={pillStyle(!!drill.CategoryShortName)} onClick={() => {
-                      const next = { ...drill }; delete next.CategoryShortName; setDrill(next);
+                      setSdDrill((d) => { const next = { ...d }; delete next.CategoryShortName; return next; });
                     }}>CategoryShortName: {drill.CategoryShortName || "All"}</button>
                   </div>
                 </div>
 
-                <div style={{display:'flex', gap:6, flexWrap:'wrap'}}>
-                  {period !== "today" && <button style={pillStyle(activeView === "time")} onClick={() => setActiveView("time")}>{period === "mtd" || period === "custom" ? "Date-wise" : "Month-wise"}</button>}
-                  <button style={pillStyle(activeView === "branch")} onClick={() => setActiveView("branch")}>Branch</button>
-                  <button style={pillStyle(activeView === "dept")} onClick={() => setActiveView("dept")}>Department</button>
-                  <button style={pillStyle(activeView === "cat")} onClick={() => setActiveView("cat")}>Category</button>
+                <div style={{display:'flex', gap:6, flexWrap:'wrap', alignItems:'center'}}>
+                  {period !== "today" && <button type="button" style={pillStyle(activeView === "time")} onClick={() => setSdTab("time")}>{period === "mtd" || period === "custom" ? "Date-wise" : "Month-wise"}</button>}
+                  <button type="button" style={pillStyle(activeView === "branch")} onClick={() => setSdTab("branch")}>Branch</button>
+                  <button type="button" style={pillStyle(activeView === "dept")} onClick={() => setSdTab("dept")}>Department</button>
+                  <button type="button" style={pillStyle(activeView === "cat")} onClick={() => setSdTab("cat")}>Category</button>
                 </div>
 
                 {dateRows.length > 0 && period !== "today" && activeView === "time" && (
