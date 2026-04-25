@@ -802,7 +802,7 @@ function buildEchartsTheme() {
 /* ═══════════════════════════════════════════════════════════════════
    ECharts wrapper — handles mount, resize, theme swap, and dispose
 ═══════════════════════════════════════════════════════════════════ */
-function EChart({ option, height = 340 }) {
+function EChart({ option, height = 340, onPointClick = null }) {
   const ref = useRef(null);
   const instRef = useRef(null);
 
@@ -828,6 +828,23 @@ function EChart({ option, height = 340 }) {
     /* In case the container size changed (e.g. theme swap added/removed scrollbar) */
     requestAnimationFrame(() => { try { inst.resize(); } catch {} });
   }, [option]);
+
+  useEffect(() => {
+    const inst = instRef.current;
+    if (!inst) return;
+    const handler = (params) => {
+      if (typeof onPointClick === "function") {
+        onPointClick(params);
+      }
+    };
+    inst.off("click");
+    if (onPointClick) {
+      inst.on("click", handler);
+    }
+    return () => {
+      try { inst.off("click", handler); } catch {}
+    };
+  }, [onPointClick]);
 
   return <div ref={ref} style={{ width: '100%', height }} />;
 }
@@ -879,7 +896,7 @@ function fmtLabel(v) {
  *   - vertical: categories on X axis (classic vertical bars)
  *   - horizontal: categories on Y axis (horizontal bars)
  */
-function BarChart({ rows, labelCol, valueCols, title, forceVertical = false, barOrientation = 'auto' }) {
+function BarChart({ rows, labelCol, valueCols, title, forceVertical = false, barOrientation = 'auto', onPointClick = null }) {
   const [, force] = useState(0);
   useEffect(() => {
     const fn = () => force(x => x + 1);
@@ -970,7 +987,7 @@ function BarChart({ rows, labelCol, valueCols, title, forceVertical = false, bar
     <div className="fade-in">
       {title && <p className="text-xs font-semibold mb-2 uppercase tracking-wider" style={{color:'var(--text-muted)'}}>{title}</p>}
       {n > 30 && <p className="text-[11px] mb-1" style={{color:'var(--text-soft)'}}>Drag the slider or scroll to explore all {n.toLocaleString()} rows.</p>}
-      <EChart option={opt} height={dynamicH} />
+      <EChart option={opt} height={dynamicH} onPointClick={onPointClick} />
     </div>
   );
 }
@@ -1527,6 +1544,63 @@ function aggregateByDate(rows, dateCol, valueCol) {
   return Object.entries(map)
     .sort(([a],[b]) => a.localeCompare(b))
     .map(([label, value]) => ({ label, value }));
+}
+
+/* Aggregate by month key YYYY-MM from date column */
+function aggregateByMonth(rows, dateCol, valueCol) {
+  if (!dateCol || !rows.length) return [];
+  const map = {};
+  rows.forEach(r => {
+    const raw = String(r[dateCol] ?? '');
+    const d = new Date(raw);
+    if (isNaN(d)) return;
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const val = parseFloat(r[valueCol]) || 0;
+    map[key] = (map[key] || 0) + val;
+  });
+  return Object.entries(map)
+    .sort(([a],[b]) => a.localeCompare(b))
+    .map(([label, value]) => ({ label, value }));
+}
+
+function normalizeDateToDMY(s) {
+  const raw = String(s || '').trim();
+  if (!raw) return '';
+  if (/^\d{2}\.\d{2}\.\d{4}$/.test(raw)) return raw;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const [y, m, d] = raw.split('-');
+    return `${d}.${m}.${y}`;
+  }
+  const m1 = raw.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (m1) {
+    const dd = String(parseInt(m1[1], 10)).padStart(2, '0');
+    const mm = String(parseInt(m1[2], 10)).padStart(2, '0');
+    return `${dd}.${mm}.${m1[3]}`;
+  }
+  return '';
+}
+
+function parseFromToDateRange(question) {
+  const q = String(question || '');
+  const m = q.match(/from\s+(\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{4}-\d{2}-\d{2})\s+to\s+(\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{4}-\d{2}-\d{2})/i);
+  if (!m) return null;
+  const from = normalizeDateToDMY(m[1]);
+  const to = normalizeDateToDMY(m[2]);
+  if (!from || !to) return null;
+  return { from, to };
+}
+
+function detectSalesDashboardIntent(question) {
+  const q = String(question || '').toLowerCase();
+  const salesLike = /\b(sale|sales|revenue|invoice)\b/.test(q);
+  if (!salesLike) return null;
+  if (/\b(today|today'?s)\b/.test(q)) return "today";
+  if (/\b(mtd|month[\s-]*to[\s-]*date|this month)\b/.test(q)) return "mtd";
+  if (/\b(qtd|quarter[\s-]*to[\s-]*date|this quarter)\b/.test(q)) return "qtd";
+  if (/\b(ytd|year[\s-]*to[\s-]*date|this year)\b/.test(q)) return "ytd";
+  if (/\b(last\s*6\s*months?|last\s*six\s*months?)\b/.test(q)) return "6m";
+  if (parseFromToDateRange(q)) return "custom";
+  return null;
 }
 
 const PERIODS = [
@@ -2170,6 +2244,8 @@ function AIQueryPanel({ auth, initialContext }) {
   const [totals, setTotals]           = useState(false);
   const [showSQL, setShowSQL]         = useState(false);
   const [history, setHistory]         = useState(() => { try { return JSON.parse(localStorage.getItem("erp_ai_history") || "[]"); } catch { return []; } });
+  const [queryFromDate, setQueryFromDate] = useState("");
+  const [queryToDate, setQueryToDate] = useState("");
 
   // Follow-up conversation state
   const [followUp, setFollowUp]       = useState("");         // current follow-up input
@@ -2196,6 +2272,53 @@ function AIQueryPanel({ auth, initialContext }) {
     if (!q) { setError("Enter a question first."); return; }
     setLoading(true); setError(""); setResult(null); setConversation([]);
     try {
+      const salesIntent = detectSalesDashboardIntent(q);
+      if (salesIntent) {
+        const cfg = await apiFetch("/api/connector-config", { token: auth.token });
+        const salesDataset = (cfg?.datasets || []).find(d =>
+          /sales|invoice|vwai/i.test(d.key) || /sales|invoice/i.test(d.objectName)
+        ) || cfg?.datasets?.[0];
+        if (!salesDataset) throw new Error("Sales dataset is not configured.");
+
+        const explicitRange = parseFromToDateRange(q);
+        const fromManual = normalizeDateToDMY(queryFromDate);
+        const toManual = normalizeDateToDMY(queryToDate);
+        const range = (fromManual && toManual)
+          ? { from: fromManual, to: toManual }
+          : (explicitRange || getPeriodRange(salesIntent === "custom" ? "today" : salesIntent));
+
+        const params = new URLSearchParams({ limit: '5000', from: range.from, to: range.to });
+        const rows = await apiFetch(
+          `/api/dataset/${encodeURIComponent(salesDataset.key)}?${params}`,
+          { token: auth.token }
+        );
+        const dataRows = Array.isArray(rows) ? rows : [];
+        const keys = dataRows.length ? Object.keys(dataRows[0]) : [];
+        const preferred = ['SaleNetAmount','NetAmount','Amount','SalesAmount','Revenue','Total','Value'];
+        const valueCol = preferred.find(p => keys.some(k => k.toLowerCase() === p.toLowerCase()))
+          || keys.find(k => /amount|net|sale|revenue|total|value/i.test(k) && isNumericCol(dataRows, k))
+          || keys.find(k => isNumericCol(dataRows, k))
+          || null;
+        const dateCol = keys.find(k => /invoicedt|date|dt|day|created/i.test(k)) || null;
+
+        setResult({
+          _question: q,
+          rowCount: dataRows.length,
+          data: dataRows,
+          salesDashboard: {
+            period: salesIntent,
+            from: range.from,
+            to: range.to,
+            valueCol,
+            dateCol,
+          },
+          summary: `Showing ${salesIntent.toUpperCase()} sales with BranchAlias, DepartmentShortName, and CategoryShortName views.`,
+          sql: null,
+        });
+        addHistory(q);
+        return;
+      }
+
       const body = { question: q };
       const th = tableHintOverride || context?.table;
       if (th) body.tableHint = th;
@@ -2253,6 +2376,22 @@ function AIQueryPanel({ auth, initialContext }) {
           className="input-base resize-none font-mono text-sm leading-relaxed" />
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <input
+              type="date"
+              value={queryFromDate}
+              onChange={e => setQueryFromDate(e.target.value)}
+              className="input-base text-xs"
+              title="From date (optional)"
+            />
+            <input
+              type="date"
+              value={queryToDate}
+              onChange={e => setQueryToDate(e.target.value)}
+              className="input-base text-xs"
+              title="To date (optional)"
+            />
+          </div>
           <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer select-none">
             <input type="checkbox" checked={totals} onChange={e => setTotals(e.target.checked)} className="rounded accent-indigo-600" />
             Add totals row
@@ -2267,6 +2406,79 @@ function AIQueryPanel({ auth, initialContext }) {
 
       {result && (
         <div className="space-y-4 fade-in">
+          {result.salesDashboard && (() => {
+            const dash = result.salesDashboard;
+            const allRows = Array.isArray(result.data) ? result.data : [];
+            const { valueCol, dateCol, period } = dash;
+            if (!valueCol || !allRows.length) return null;
+
+            const [drill, setDrill] = [result._drill || {}, (next) => setResult(prev => ({ ...prev, _drill: next }))];
+            const [barAxis, setBarAxis] = [result._barAxis || "auto", (next) => setResult(prev => ({ ...prev, _barAxis: next }))];
+            const drillRows = allRows.filter(r => {
+              return Object.entries(drill).every(([k, v]) => String(r[k] ?? '') === String(v));
+            });
+            const sourceRows = drillRows.length ? drillRows : allRows;
+
+            const mkRows = (col) => aggregateBy(sourceRows, col, valueCol).slice(0, 20).map(r => ({ label: r.label, [valueCol]: r.value }));
+            const branchRows = mkRows("BranchAlias");
+            const deptRows = mkRows("DepartmentShortName");
+            const catRows = mkRows("CategoryShortName");
+            const dateRows = period === "mtd" || period === "today" || period === "custom"
+              ? aggregateByDate(sourceRows, dateCol, valueCol).map(r => ({ label: r.label, [valueCol]: r.value }))
+              : aggregateByMonth(sourceRows, dateCol, valueCol).map(r => ({ label: r.label, [valueCol]: r.value }));
+
+            const pillStyle = (on) => ({
+              fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 999, border: 'none',
+              background: on ? 'var(--brand,#2563eb)' : 'var(--bg-muted,#f1f5f9)',
+              color: on ? '#fff' : 'var(--text-muted,#64748b)', cursor: 'pointer'
+            });
+
+            const clickFilter = (col) => (p) => {
+              const label = String(p?.name ?? '').trim();
+              if (!label) return;
+              const next = { ...drill };
+              if (next[col] === label) delete next[col];
+              else next[col] = label;
+              setDrill(next);
+            };
+
+            return (
+              <div className="card p-4 space-y-4" style={{ borderLeft:'4px solid #2563eb' }}>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <p className="text-sm font-bold text-slate-700">Sales Dashboard View ({dash.from} → {dash.to})</p>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button style={pillStyle(barAxis === "auto")} onClick={() => setBarAxis("auto")}>Axis: Auto</button>
+                    <button style={pillStyle(barAxis === "vertical")} onClick={() => setBarAxis("vertical")}>Axis: Cat on X</button>
+                    <button style={pillStyle(barAxis === "horizontal")} onClick={() => setBarAxis("horizontal")}>Axis: Cat on Y</button>
+                    <button style={pillStyle(!!drill.BranchAlias)} onClick={() => {
+                      const next = { ...drill }; delete next.BranchAlias; setDrill(next);
+                    }}>BranchAlias: {drill.BranchAlias || "All"}</button>
+                    <button style={pillStyle(!!drill.DepartmentShortName)} onClick={() => {
+                      const next = { ...drill }; delete next.DepartmentShortName; setDrill(next);
+                    }}>DepartmentShortName: {drill.DepartmentShortName || "All"}</button>
+                    <button style={pillStyle(!!drill.CategoryShortName)} onClick={() => {
+                      const next = { ...drill }; delete next.CategoryShortName; setDrill(next);
+                    }}>CategoryShortName: {drill.CategoryShortName || "All"}</button>
+                  </div>
+                </div>
+
+                {dateRows.length > 0 && period !== "today" && (
+                  <BarChart
+                    rows={dateRows}
+                    labelCol="label"
+                    valueCols={[valueCol]}
+                    title={period === "mtd" || period === "custom" ? "Date-wise Sales" : "Month-wise Sales"}
+                    forceVertical={true}
+                    barOrientation={barAxis}
+                  />
+                )}
+                <BarChart rows={branchRows} labelCol="label" valueCols={[valueCol]} title="BranchAlias-wise Sales" onPointClick={clickFilter("BranchAlias")} barOrientation={barAxis} />
+                <BarChart rows={deptRows} labelCol="label" valueCols={[valueCol]} title="DepartmentShortName-wise Sales" onPointClick={clickFilter("DepartmentShortName")} barOrientation={barAxis} />
+                <BarChart rows={catRows} labelCol="label" valueCols={[valueCol]} title="CategoryShortName-wise Sales" onPointClick={clickFilter("CategoryShortName")} barOrientation={barAxis} />
+              </div>
+            );
+          })()}
+
           {/* Summary */}
           {result.summary && (
             <div className="card p-4" style={{borderLeft:'4px solid #10b981'}}>
@@ -2286,7 +2498,7 @@ function AIQueryPanel({ auth, initialContext }) {
           {result.data && result.data.length > 0 && <StatsBar rows={result.data} />}
 
           {/* Chart — only if data is chartable */}
-          {result.data && result.data.length > 1 && (
+          {result.data && result.data.length > 1 && !result.salesDashboard && (
             <SmartChart rows={result.data} label="AI Result Chart" />
           )}
 
