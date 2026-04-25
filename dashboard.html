@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+<meta name="google-site-verification" content="kSH7dmadOjytmB2_PAXoYomb-d8YnogWchpgnpEuELE"/>
 <title>Smart ERP · Business Intelligence Dashboard</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
@@ -1498,8 +1499,16 @@ function getPeriodRange(period) {
   const now  = new Date();
   const today = toDMY(now);
   let from;
+  let to = today;
   switch (period) {
     case 'today': from = today; break;
+    case 'yesterday': {
+      const d = new Date(now);
+      d.setDate(d.getDate() - 1);
+      from = toDMY(d);
+      to = from;
+      break;
+    }
     case 'mtd':   from = toDMY(new Date(now.getFullYear(), now.getMonth(), 1)); break;
     case 'qtd': {
       const qStart = Math.floor(now.getMonth() / 3) * 3;
@@ -1516,7 +1525,7 @@ function getPeriodRange(period) {
     }
     default: from = today;
   }
-  return { from, to: today };
+  return { from, to };
 }
 
 /* Strip ZWSP/BOM; trim — category keys from SQL often have invisible chars */
@@ -1638,6 +1647,7 @@ function detectSalesDashboardIntent(question) {
   const salesLike = /\b(sale|sales|revenue|invoice)\b/.test(q);
   if (!salesLike) return null;
   if (/\b(today|today'?s)\b/.test(q)) return "today";
+  if (/\b(yesterday|yday|yday'?s)\b/.test(q)) return "yesterday";
   if (/\b(mtd|month[\s-]*to[\s-]*date|this month)\b/.test(q)) return "mtd";
   if (/\b(qtd|quarter[\s-]*to[\s-]*date|this quarter)\b/.test(q)) return "qtd";
   if (/\b(ytd|year[\s-]*to[\s-]*date|this year)\b/.test(q)) return "ytd";
