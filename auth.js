@@ -8,6 +8,8 @@
  *   ADMIN_DEFAULT_PASSWORD  — fallback for users with no passwordHash yet
  */
 "use strict";
+
+
 const crypto = require("crypto");
 
 const JWT_SECRET =
