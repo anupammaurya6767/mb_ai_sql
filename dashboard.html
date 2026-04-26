@@ -1690,15 +1690,61 @@ function resolveGroupCol(rows, opt) {
   return null;
 }
 
-function SalesPeriodPanel({ auth }) {
-  const [period,   setPeriod]   = useState('mtd');
-  const [groupBy,  setGroupBy]  = useState('branch');
-  const [loading,  setLoading]  = useState(false);
-  const [rows,     setRows]     = useState(null);
-  const [error,    setError]    = useState('');
-  const [config,   setConfig]   = useState(null);
+/* Which group-by keys need an AI JOIN query (no direct column in sales view) */
+const AI_GROUPBY_KEYS = ['cat', 'dept'];
 
-  /* Detect which dataset is sales and what value col to use */
+/* AI question templates for Category and Department */
+function buildAIGroupQuestion(groupKey, from, to) {
+  if (groupKey === 'cat') {
+    return `Top 20 item categories by total SaleNetAmount from ${from} to ${to}. ` +
+      `Join dbo.VwAISalesData with dbo.VwMstItems on ItemId. ` +
+      `Group by category name (CategoryShortName or similar), sum SaleNetAmount, order by total descending.`;
+  }
+  if (groupKey === 'dept') {
+    return `Top 20 departments by total SaleNetAmount from ${from} to ${to}. ` +
+      `Use dbo.VwAISalesData, group by DepartmentName or DepartmentShortName, ` +
+      `sum SaleNetAmount, order by total descending.`;
+  }
+  return '';
+}
+
+/* Pick the best label column from AI query result rows */
+function pickAILabelCol(rows, groupKey) {
+  if (!rows?.length) return null;
+  const keys = Object.keys(rows[0]);
+  if (groupKey === 'cat') {
+    return keys.find(k => /category|cat/i.test(k) && !/amount|net|total|value|sale/i.test(k))
+      || keys.find(k => /name|desc|short/i.test(k))
+      || keys[0];
+  }
+  if (groupKey === 'dept') {
+    return keys.find(k => /dept|department/i.test(k) && !/amount|net|total|value|sale/i.test(k))
+      || keys.find(k => /name|desc|short/i.test(k))
+      || keys[0];
+  }
+  return keys[0];
+}
+
+/* Pick the best value column from AI query result rows */
+function pickAIValueCol(rows) {
+  if (!rows?.length) return null;
+  const keys = Object.keys(rows[0]);
+  const preferred = ['TotalSaleNetAmount','SaleNetAmount','TotalAmount','NetAmount','Amount','Total','Value','Revenue'];
+  return preferred.find(p => keys.some(k => k.toLowerCase() === p.toLowerCase()))
+    || keys.find(k => /amount|net|total|sale|revenue|value/i.test(k))
+    || keys[1] || keys[0];
+}
+
+function SalesPeriodPanel({ auth }) {
+  const [period,    setPeriod]    = useState('mtd');
+  const [groupBy,   setGroupBy]   = useState('branch');
+  const [loading,   setLoading]   = useState(false);
+  const [rows,      setRows]      = useState(null);   // flat dataset rows (branch / date)
+  const [aiRows,    setAiRows]    = useState(null);   // AI query rows (cat / dept)
+  const [error,     setError]     = useState('');
+  const [config,    setConfig]    = useState(null);
+
+  /* Detect which dataset is sales */
   useEffect(() => {
     apiFetch('/api/connector-config', { token: auth.token })
       .then(d => setConfig(d)).catch(() => {});
@@ -1711,7 +1757,7 @@ function SalesPeriodPanel({ auth }) {
     ) || config.datasets[0];
   }, [config]);
 
-  /* Best numeric column for aggregation */
+  /* Best numeric column for flat-dataset aggregation */
   const valueCol = useMemo(() => {
     if (!rows?.length) return null;
     const preferred = ['SaleNetAmount','NetAmount','Amount','SalesAmount','Revenue','Total','Value'];
@@ -1728,9 +1774,10 @@ function SalesPeriodPanel({ auth }) {
     return keys.find(k => /invoicedt|date|dt|day|created/i.test(k)) || null;
   }, [rows]);
 
-  async function load(p, g) {
+  /* ── Loaders ── */
+  async function loadDataset(p) {
     if (!salesDataset) return;
-    setLoading(true); setError(''); setRows(null);
+    setLoading(true); setError(''); setRows(null); setAiRows(null);
     const { from, to } = getPeriodRange(p || period);
     const params = new URLSearchParams({ limit: '5000', from, to });
     try {
@@ -1743,32 +1790,88 @@ function SalesPeriodPanel({ auth }) {
     finally { setLoading(false); }
   }
 
-  useEffect(() => { if (salesDataset) load(); }, [salesDataset]);
+  async function loadAI(p, g) {
+    setLoading(true); setError(''); setRows(null); setAiRows(null);
+    const { from, to } = getPeriodRange(p || period);
+    const question = buildAIGroupQuestion(g, from, to);
+    try {
+      const resp = await apiFetch('/api/query/adaptive', {
+        method: 'POST',
+        body: { question, tableHint: 'dbo.VwAISalesData' },
+        token: auth.token,
+      });
+      const data = Array.isArray(resp?.data) ? resp.data
+                 : Array.isArray(resp)        ? resp
+                 : [];
+      setAiRows(data);
+    } catch(e) { setError(e.message); }
+    finally { setLoading(false); }
+  }
+
+  function load(p, g) {
+    const grp = g !== undefined ? g : groupBy;
+    if (AI_GROUPBY_KEYS.includes(grp)) {
+      loadAI(p, grp);
+    } else {
+      loadDataset(p);
+    }
+  }
+
+  useEffect(() => { if (salesDataset) load(period, groupBy); }, [salesDataset]);
 
   function handlePeriod(p) { setPeriod(p); load(p, groupBy); }
+  function handleGroup(g)  { setGroupBy(g); load(period, g); }
 
-  /* Build chart rows from raw data */
-  const chartRows = useMemo(() => {
-    if (!rows?.length || !valueCol) return [];
+  /* ── Chart rows ── */
+  const { chartRows, chartValueCol } = useMemo(() => {
+    /* AI-backed groupings (cat / dept) */
+    if (AI_GROUPBY_KEYS.includes(groupBy)) {
+      if (!aiRows?.length) return { chartRows: [], chartValueCol: null };
+      const labelCol = pickAILabelCol(aiRows, groupBy);
+      const valCol   = pickAIValueCol(aiRows);
+      const mapped = aiRows
+        .map(r => ({ label: String(r[labelCol] ?? ''), _v: parseFloat(r[valCol]) || 0 }))
+        .filter(r => r.label && !isJunkGroupKey(r.label) && r._v > 0)
+        .sort((a, b) => b._v - a._v)
+        .slice(0, 20)
+        .map(r => ({ label: r.label, SaleNetAmount: r._v }));
+      return { chartRows: mapped, chartValueCol: 'SaleNetAmount' };
+    }
+    /* Flat-dataset groupings (branch / date) */
+    if (!rows?.length || !valueCol) return { chartRows: [], chartValueCol: valueCol };
     const g = GROUP_OPTIONS.find(o => o.key === groupBy);
     if (groupBy === 'date') {
       const agg = aggregateByDate(rows, dateCol, valueCol);
-      return agg.map(r => ({ label: r.label, [valueCol]: r.value }));
+      return {
+        chartRows: agg.map(r => ({ label: r.label, [valueCol]: r.value })),
+        chartValueCol: valueCol,
+      };
     }
-    // Auto-detect best column (handles Unknown / missing column gracefully)
     const resolvedCol = resolveGroupCol(rows, g);
-    if (!resolvedCol) return [];   // will trigger "no data" message below
+    if (!resolvedCol) return { chartRows: [], chartValueCol: valueCol };
     const agg = aggregateBy(rows, resolvedCol, valueCol);
-    return agg.slice(0, 20).map(r => ({ label: r.label, [valueCol]: r.value }));
-  }, [rows, groupBy, valueCol, dateCol]);
+    return {
+      chartRows: agg.slice(0, 20).map(r => ({ label: r.label, [valueCol]: r.value })),
+      chartValueCol: valueCol,
+    };
+  }, [rows, aiRows, groupBy, valueCol, dateCol]);
 
+  /* Total — use aiRows for cat/dept, rows for branch/date */
   const total = useMemo(() => {
+    if (AI_GROUPBY_KEYS.includes(groupBy)) {
+      return chartRows.reduce((s, r) => s + (r.SaleNetAmount || 0), 0);
+    }
     if (!rows?.length || !valueCol) return 0;
     return rows.reduce((s, r) => s + (parseFloat(r[valueCol]) || 0), 0);
-  }, [rows, valueCol]);
+  }, [rows, aiRows, chartRows, groupBy, valueCol]);
+
+  const txCount = AI_GROUPBY_KEYS.includes(groupBy)
+    ? (aiRows ? aiRows.length + ' groups' : '')
+    : (rows ? rows.length.toLocaleString() + ' transactions' : '');
 
   const periodLabel = PERIODS.find(p => p.key === period)?.label || period;
   const { from, to } = getPeriodRange(period);
+  const displayValueCol = chartValueCol || 'SaleNetAmount';
 
   /* Pill style helper */
   const pill = (active) => ({
@@ -1779,6 +1882,10 @@ function SalesPeriodPanel({ auth }) {
     boxShadow: active ? '0 2px 8px rgba(99,102,241,.3)' : 'none',
   });
 
+  const isAIGroup = AI_GROUPBY_KEYS.includes(groupBy);
+  const hasData   = chartRows.length > 0;
+  const noData    = !loading && (isAIGroup ? aiRows !== null : rows !== null) && !hasData;
+
   return (
     <div className="card p-5 space-y-4 fade-in">
       {/* Header */}
@@ -1786,15 +1893,16 @@ function SalesPeriodPanel({ auth }) {
         <div>
           <h3 className="font-bold text-base" style={{color:'var(--text-strong)'}}>📈 Sales Analytics</h3>
           <p className="text-xs mt-0.5" style={{color:'var(--text-muted)'}}>
-            {from} → {to} · {rows ? rows.length.toLocaleString() + ' transactions' : ''}
+            {from} → {to}{txCount ? ` · ${txCount}` : ''}
+            {isAIGroup && <span style={{color:'var(--brand)', marginLeft:6, fontWeight:600}}>✨ AI</span>}
           </p>
         </div>
-        {rows && valueCol && (
+        {total > 0 && (
           <div style={{textAlign:'right'}}>
             <div className="font-extrabold text-xl" style={{color:'var(--brand)'}}>
               ₹{total.toLocaleString('en-IN', {maximumFractionDigits:0})}
             </div>
-            <div className="text-xs" style={{color:'var(--text-muted)'}}>{periodLabel} — {valueCol}</div>
+            <div className="text-xs" style={{color:'var(--text-muted)'}}>{periodLabel} — {displayValueCol}</div>
           </div>
         )}
       </div>
@@ -1812,9 +1920,13 @@ function SalesPeriodPanel({ auth }) {
       <div style={{display:'flex', gap:6, flexWrap:'wrap', alignItems:'center'}}>
         <span className="text-xs font-semibold" style={{color:'var(--text-muted)'}}>Group by:</span>
         {GROUP_OPTIONS.map(({ key, label }) => (
-          <button key={key} style={{...pill(groupBy === key), padding:'4px 11px', fontSize:11}}
-            onClick={() => setGroupBy(key)}>
-            {label}
+          <button key={key}
+            style={{...pill(groupBy === key), padding:'4px 11px', fontSize:11,
+              ...(AI_GROUPBY_KEYS.includes(key) && groupBy !== key
+                ? { border:'1px dashed var(--brand,#2563eb)' } : {})}}
+            onClick={() => handleGroup(key)}
+            title={AI_GROUPBY_KEYS.includes(key) ? 'Uses AI query (JOIN)' : ''}>
+            {label}{AI_GROUPBY_KEYS.includes(key) ? ' ✨' : ''}
           </button>
         ))}
       </div>
@@ -1823,30 +1935,26 @@ function SalesPeriodPanel({ auth }) {
 
       {loading && (
         <div className="flex items-center gap-2 py-4" style={{color:'var(--text-muted)'}}>
-          <Spinner size={16}/><span className="text-sm">Loading {periodLabel} data…</span>
+          <Spinner size={16}/>
+          <span className="text-sm">
+            {isAIGroup ? `Running AI query for ${GROUP_OPTIONS.find(o=>o.key===groupBy)?.label}…` : `Loading ${periodLabel} data…`}
+          </span>
         </div>
       )}
 
-      {!loading && chartRows.length > 0 && valueCol && (
+      {!loading && hasData && (
         <BarChart
           rows={chartRows}
           labelCol="label"
-          valueCols={[valueCol]}
+          valueCols={[displayValueCol]}
           title={`${periodLabel} Sales by ${GROUP_OPTIONS.find(o=>o.key===groupBy)?.label || groupBy}`}
           forceVertical={groupBy !== 'branch' || chartRows.length <= 10}
         />
       )}
 
-      {!loading && rows && rows.length === 0 && (
+      {noData && (
         <p className="text-sm py-4 text-center" style={{color:'var(--text-muted)'}}>
-          No sales data found for {periodLabel} ({from} → {to})
-        </p>
-      )}
-
-      {!loading && rows && rows.length > 0 && chartRows.length === 0 && groupBy !== 'date' && (
-        <p className="text-sm py-4 text-center" style={{color:'var(--text-muted)'}}>
-          ⚠️ {GROUP_OPTIONS.find(o=>o.key===groupBy)?.label} data not available in this dataset
-          — the column may not exist in your ERP view or all values are unmapped.
+          No {GROUP_OPTIONS.find(o=>o.key===groupBy)?.label} data found for {periodLabel} ({from} → {to})
         </p>
       )}
     </div>
