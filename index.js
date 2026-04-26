@@ -655,6 +655,43 @@ app.get("/report-issue", (_req, res) => {
 </body></html>`);
 });
 
+/* ── Google OAuth2 callback ── */
+app.get("/oauth2callback", (req, res) => {
+  const { code, error, state } = req.query;
+  if (error) {
+    // User denied access — redirect to dashboard with message
+    return res.redirect("/dashboard.html?oauth=denied");
+  }
+  if (code) {
+    // Auth code received — for the Workspace add-on, the Apps Script
+    // handles token exchange itself. This endpoint just confirms the
+    // redirect URI is valid and sends the user back to the dashboard.
+    return res.send(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Authorisation Complete — Smart ERP Connector</title>
+<style>
+  body{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#0f172a;color:#f1f5f9}
+  .card{background:#1e293b;border-radius:16px;padding:48px 40px;max-width:480px;text-align:center;box-shadow:0 25px 50px rgba(0,0,0,.5)}
+  .icon{font-size:56px;margin-bottom:16px}
+  h1{font-size:24px;font-weight:800;color:#a5b4fc;margin:0 0 8px}
+  p{color:#94a3b8;font-size:15px;margin:0 0 24px}
+  a{display:inline-block;background:#6366f1;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700;font-size:15px}
+  a:hover{background:#4f46e5}
+</style>
+<script>setTimeout(()=>location.href='/dashboard.html',3000)</script>
+</head><body>
+<div class="card">
+  <div class="icon">✅</div>
+  <h1>Authorisation Complete</h1>
+  <p>Smart ERP Connector has been granted the requested permissions.<br/>Redirecting you to the dashboard&hellip;</p>
+  <a href="/dashboard.html">Go to Dashboard</a>
+</div>
+</body></html>`);
+  }
+  // No code or error — just redirect home
+  res.redirect("/dashboard.html");
+});
+
 app.get("/admin-config", (_req, res) => {
   res.send(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
