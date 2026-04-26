@@ -2077,4 +2077,57 @@ app.post("/api/admin/users", rbac.requireAdminApi, async (req, res) => {
   }
 });
 
-/* ─�
+/* ─────────────────────────────────────────────────────────────
+   END DYNAMIC SCHEMA ENDPOINTS
+   ───────────────────────────────────────────────────────────── */
+
+try {
+  process.stdin.resume();
+} catch (_) {
+  /* ignore */
+}
+
+process.on("beforeExit", (code) => {
+  console.error(
+    "[erp-api] beforeExit code=%s — event loop is empty; server should not exit here.",
+    code
+  );
+});
+
+const server = http.createServer(app);
+
+server.on("error", (err) => {
+  console.error("[erp-api] HTTP server error:", err);
+  process.exit(1);
+});
+
+(async function startServer() {
+  try {
+    await rbac.initStorage();
+  } catch (err) {
+    console.error("[erp-api] RBAC storage init failed:", err);
+    process.exit(1);
+  }
+
+  server.listen(port, "0.0.0.0", () => {
+    server.ref();
+    console.log(`ERP API listening on http://0.0.0.0:${port} (pid ${process.pid})`);
+    console.log(
+      "Leave this window open. Health: http://127.0.0.1:%s/api/health  Dashboard: http://127.0.0.1:%s/dashboard.html",
+      port,
+      port
+    );
+    if (rbac.rbacEnabled()) {
+      try {
+        const cfg = rbac.loadUsersConfigFresh();
+        const n = (cfg.users || []).length;
+        const where = rbac.usesPostgresForUsers() ? "PostgreSQL" : "users-config.json";
+        console.log(`[rbac] ON — ${n} user(s) in ${where} (emails must match X-User-Email for Sheets)`);
+      } catch (e) {
+        console.warn("[rbac] user list read failed:", e.message);
+      }
+    } else {
+      console.log("[rbac] off — set RBAC_ENABLED=1 to require X-User-Email");
+    }
+  });
+})();
