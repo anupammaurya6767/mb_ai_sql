@@ -1665,11 +1665,30 @@ const PERIODS = [
 ];
 
 const GROUP_OPTIONS = [
-  { key: 'branch', label: "Branch",     col: "BranchAlias"          },
-  { key: 'dept',   label: "Department", col: "DepartmentShortName"  },
-  { key: 'cat',    label: "Category",   col: "CategoryShortName"    },
-  { key: 'date',   label: "Date-wise",  col: null /* special */      },
+  { key: 'branch', label: "Branch Alias", col: "BranchAlias",         fallbacks: ["BranchName","Branch","BranchCode","BranchId"]         },
+  { key: 'dept',   label: "Department",   col: "DepartmentShortName", fallbacks: ["DepartmentName","Department","DeptName","Dept"]        },
+  { key: 'cat',    label: "Category",     col: "CategoryShortName",   fallbacks: ["CategoryName","Category","Cat","CategoryCode","ItemCategory"] },
+  { key: 'date',   label: "Date-wise",    col: null /* special */                                                                         },
 ];
+
+/**
+ * Given the actual data rows and a GROUP_OPTIONS entry, returns the best
+ * available column name — trying the primary col first, then fallbacks,
+ * picking whichever has at least one non-junk value.
+ */
+function resolveGroupCol(rows, opt) {
+  if (!opt || !rows?.length) return opt?.col || null;
+  const available = Object.keys(rows[0]).map(k => k.toLowerCase());
+  const candidates = [opt.col, ...(opt.fallbacks || [])].filter(Boolean);
+  for (const c of candidates) {
+    const actual = Object.keys(rows[0]).find(k => k.toLowerCase() === c.toLowerCase());
+    if (!actual) continue;
+    const hasReal = rows.some(r => !isJunkGroupKey(String(r[actual] ?? '')));
+    if (hasReal) return actual;
+  }
+  // All candidates yield only junk — return null so caller can show a message
+  return null;
+}
 
 function SalesPeriodPanel({ auth }) {
   const [period,   setPeriod]   = useState('mtd');
@@ -1736,7 +1755,10 @@ function SalesPeriodPanel({ auth }) {
       const agg = aggregateByDate(rows, dateCol, valueCol);
       return agg.map(r => ({ label: r.label, [valueCol]: r.value }));
     }
-    const agg = aggregateBy(rows, g?.col, valueCol);
+    // Auto-detect best column (handles Unknown / missing column gracefully)
+    const resolvedCol = resolveGroupCol(rows, g);
+    if (!resolvedCol) return [];   // will trigger "no data" message below
+    const agg = aggregateBy(rows, resolvedCol, valueCol);
     return agg.slice(0, 20).map(r => ({ label: r.label, [valueCol]: r.value }));
   }, [rows, groupBy, valueCol, dateCol]);
 
@@ -1810,7 +1832,7 @@ function SalesPeriodPanel({ auth }) {
           rows={chartRows}
           labelCol="label"
           valueCols={[valueCol]}
-          title={`${periodLabel} Sales by ${GROUP_OPTIONS.find(o=>o.key===groupBy)?.label}`}
+          title={`${periodLabel} Sales by ${GROUP_OPTIONS.find(o=>o.key===groupBy)?.label || groupBy}`}
           forceVertical={groupBy !== 'branch' || chartRows.length <= 10}
         />
       )}
@@ -1818,6 +1840,13 @@ function SalesPeriodPanel({ auth }) {
       {!loading && rows && rows.length === 0 && (
         <p className="text-sm py-4 text-center" style={{color:'var(--text-muted)'}}>
           No sales data found for {periodLabel} ({from} → {to})
+        </p>
+      )}
+
+      {!loading && rows && rows.length > 0 && chartRows.length === 0 && groupBy !== 'date' && (
+        <p className="text-sm py-4 text-center" style={{color:'var(--text-muted)'}}>
+          ⚠️ {GROUP_OPTIONS.find(o=>o.key===groupBy)?.label} data not available in this dataset
+          — the column may not exist in your ERP view or all values are unmapped.
         </p>
       )}
     </div>
