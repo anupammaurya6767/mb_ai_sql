@@ -3883,4 +3883,346 @@ function SettingsPanel({ auth }) {
                 <p className="font-semibold">❌ Connection failed:</p>
                 <p>{testStatus}</p>
                 {(testStatus.includes("redirect_uri_mismatch") || testStatus.includes("invalid_client") || testStatus.includes("invalid")) && (
-                  <div className="text-red-700 
+                  <div className="text-red-700 space-y-1 whitespace-pre-wrap font-mono text-[10px] leading-relaxed bg-white/80 rounded-lg p-2 border border-red-100">
+                    {driveOAuthConsoleHintHtml()}
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        )}
+
+        {/* Non-admin: just show status */}
+        {!isAdmin && driveReady && (
+          <p className="text-xs text-emerald-600">
+            ✅ Google Drive is configured. Click "☁ My Drive CSV" or "☁ My Drive Excel" on any result to save to your personal Drive.
+          </p>
+        )}
+        {!isAdmin && !driveReady && (
+          <p className="text-xs text-amber-600">
+            ⚠️ Google Drive has not been configured yet. Ask your admin to set it up in Settings.
+          </p>
+        )}
+      </div>
+
+      <div className="card p-5 space-y-3">
+        <p className="font-semibold text-slate-700">Session info</p>
+        <div className="space-y-2 text-sm">
+          <div className="flex items-center gap-2">
+            <span className="text-slate-500 w-20 flex-shrink-0 text-xs">Name</span>
+            <span className="font-medium text-slate-800">{auth.name}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-slate-500 w-20 flex-shrink-0 text-xs">Email</span>
+            <span className="text-slate-600">{auth.email}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-slate-500 w-20 flex-shrink-0 text-xs">Role</span>
+            <span className={`badge ${ROLE_COLORS_LIGHT[auth.role] || "bg-slate-100 text-slate-700"}`}>{auth.role}</span>
+          </div>
+          <div className="flex items-start gap-2">
+            <span className="text-slate-500 w-20 flex-shrink-0 text-xs mt-0.5">Features</span>
+            <div className="flex flex-wrap gap-1">{(auth.features || []).map(f => <span key={f} className="badge bg-slate-100 text-slate-600">{f}</span>)}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   DASHBOARD (dark sidebar + main content)
+═══════════════════════════════════════════════ */
+const NAV_ITEMS = [
+  { key: "home",     label: "Home",      icon: "🏠", feature: null       },
+  { key: "ai",       label: "AI Query",  icon: "✨", feature: "ai"       },
+  { key: "data",     label: "Data",      icon: "📊", feature: "data"     },
+  { key: "explorer", label: "Explorer",  icon: "🔍", feature: "explorer" },
+  { key: "schedule", label: "Schedule",  icon: "⏱", feature: "schedule" },
+  { key: "admin",    label: "Admin",     icon: "🔑", feature: "admin"    },
+  { key: "settings", label: "Settings",  icon: "⚙", feature: null       },
+];
+
+function getInitialSection(features) {
+  try {
+    const hash = window.location.hash.replace(/^#/, '').trim();
+    if (hash) {
+      const valid = ["home","ai","data","explorer","schedule","admin","settings"];
+      if (valid.includes(hash)) return hash;
+    }
+  } catch (_) {}
+  return "home";
+}
+
+function Dashboard({ auth, onLogout }) {
+  const [section, setSection]         = useState(() => getInitialSection(auth.features));
+  const [aiContext, setAiContext]      = useState(null);
+  const [showChangePwd, setChangePwd] = useState(auth.firstRun);
+  const [sidebarOpen, setSidebar]     = useState(true);
+  const [drawerOpen, setDrawer]       = useState(false);
+  const { mobile, tablet, desktop }   = useBreakpoint();
+  const [theme, toggleTheme]          = useTheme();
+  const contentRef = useRef(null);
+
+  // Collapse sidebar automatically on tablet
+  useEffect(() => { if (tablet) setSidebar(false); if (desktop) setSidebar(true); }, [tablet, desktop]);
+
+  // Sync hash with current section
+  useEffect(() => {
+    try { window.location.hash = section; } catch (_) {}
+  }, [section]);
+
+  function handleAskAI(table, label) { setAiContext({ table, label }); setSection("ai"); }
+  function navigate(key) {
+    setSection(key);
+    setDrawer(false);
+    try { contentRef.current?.scrollTo({ top: 0, behavior: 'smooth' }); } catch (_) {}
+  }
+
+  const features    = auth.features || [];
+  const visibleNav  = NAV_ITEMS.filter(n => !n.feature || features.includes(n.feature));
+  const currentNav  = NAV_ITEMS.find(n => n.key === section);
+  const avatarLetter = (auth.name || auth.email || "?")[0].toUpperCase();
+
+  // Sidebar visibility: hidden on mobile
+  const showDesktopSidebar = !mobile;
+  const sideW = (mobile || (!sidebarOpen && !tablet)) ? "w-14" : sidebarOpen ? "w-56" : "w-14";
+
+  return (
+    <div className="flex min-h-0 h-[100dvh] max-h-[100dvh] overflow-hidden" style={{background:'var(--bg-app)'}}>
+
+      {/* ── Mobile Drawer Overlay ── */}
+      {mobile && drawerOpen && (
+        <div className="fixed inset-0 z-50 flex fade-in" onClick={() => setDrawer(false)}>
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
+          <aside className="sidebar-shell relative z-10 w-72 max-w-[85vw] h-full flex flex-col slide-in"
+            style={{boxShadow:'4px 0 40px rgba(0,0,0,0.5)'}}
+            onClick={e => e.stopPropagation()}>
+            {/* Logo */}
+            <div className="h-16 flex items-center gap-3 px-5 border-b flex-shrink-0" style={{borderColor:'rgba(255,255,255,0.07)'}}>
+              <div className="w-9 h-9 rounded-xl flex items-center justify-center text-white font-black text-lg flex-shrink-0"
+                style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)',boxShadow:'0 3px 10px rgba(99,102,241,0.5)'}}>✦</div>
+              <div>
+                <p className="font-black text-white text-sm tracking-tight">Smart ERP</p>
+                <p className="text-xs" style={{color:'rgba(199,210,254,0.4)'}}>Data Dashboard</p>
+              </div>
+              <button onClick={() => setDrawer(false)} className="ml-auto text-slate-500 hover:text-slate-300 text-xl p-1">✕</button>
+            </div>
+            {/* Nav */}
+            <nav className="flex-1 py-3 overflow-y-auto">
+              {visibleNav.map(n => (
+                <button key={n.key} onClick={() => navigate(n.key)}
+                  className={`nav-item sidebar-item w-full flex items-center gap-3.5 px-5 py-3.5 text-sm font-medium
+                    ${section === n.key ? 'nav-active' : 'text-slate-400'}`}>
+                  <span className="text-lg flex-shrink-0">{n.icon}</span>
+                  <span>{n.label}</span>
+                </button>
+              ))}
+            </nav>
+            {/* User footer */}
+            <div className="flex-shrink-0 p-5 border-t space-y-4" style={{borderColor:'rgba(255,255,255,0.07)'}}>
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-bold flex-shrink-0"
+                  style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)'}}>{avatarLetter}</div>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-white truncate">{auth.name}</p>
+                  <p className="text-xs truncate" style={{color:'rgba(255,255,255,0.35)'}}>{auth.email}</p>
+                </div>
+              </div>
+              <span className={`badge ${ROLE_COLORS[auth.role] || "bg-slate-500/15 text-slate-400"}`}>{auth.role}</span>
+              <div className="flex gap-2 pt-1">
+                <button onClick={() => { setChangePwd(true); setDrawer(false); }}
+                  className="flex-1 py-2.5 rounded-xl text-xs font-semibold text-center"
+                  style={{background:'rgba(255,255,255,0.08)',color:'rgba(255,255,255,0.65)'}}>🔒 Password</button>
+                <button onClick={() => { clearAuth(); onLogout(); }}
+                  className="flex-1 py-2.5 rounded-xl text-xs font-semibold text-center"
+                  style={{background:'rgba(239,68,68,0.15)',color:'#fca5a5'}}>Sign out</button>
+              </div>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* ── Desktop / Tablet Sidebar ── */}
+      {showDesktopSidebar && (
+        <aside className={`sidebar-shell ${sidebarOpen ? "w-56" : "w-14"} flex-shrink-0 flex flex-col transition-all duration-200 overflow-hidden`}
+          style={{borderRight:'1px solid rgba(255,255,255,0.07)'}}>
+          {/* Logo */}
+          <div className={`h-14 flex items-center gap-3 border-b flex-shrink-0 ${sidebarOpen ? 'px-4' : 'px-3 justify-center'}`}
+            style={{borderColor:'rgba(255,255,255,0.07)'}}>
+            <div className="w-8 h-8 rounded-xl flex items-center justify-center text-white font-black text-base flex-shrink-0"
+              style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)',boxShadow:'0 3px 10px rgba(99,102,241,0.6)'}}>✦</div>
+            {sidebarOpen && (
+              <div>
+                <p className="font-black text-white text-sm leading-tight tracking-tight">Smart ERP</p>
+                <p className="text-xs" style={{color:'rgba(199,210,254,0.4)'}}>Data Dashboard</p>
+              </div>
+            )}
+          </div>
+          {/* Nav */}
+          <nav className="flex-1 py-2 overflow-y-auto">
+            {visibleNav.map(n => (
+              <button key={n.key} onClick={() => navigate(n.key)}
+                className={`nav-item sidebar-item w-full flex items-center gap-3 py-2.5 text-sm font-medium
+                  ${sidebarOpen ? 'px-4' : 'px-0 justify-center'}
+                  ${section === n.key ? 'nav-active' : 'text-slate-400'}`}
+                title={!sidebarOpen ? n.label : undefined}>
+                <span className="text-base flex-shrink-0">{n.icon}</span>
+                {sidebarOpen && <span>{n.label}</span>}
+              </button>
+            ))}
+          </nav>
+          {/* User */}
+          <div className="flex-shrink-0 p-3 border-t" style={{borderColor:'rgba(255,255,255,0.07)'}}>
+            {sidebarOpen ? (
+              <div>
+                <div className="flex items-center gap-2.5 mb-2">
+                  <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 font-bold text-xs text-white"
+                    style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)'}}>{avatarLetter}</div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-white truncate">{auth.name}</p>
+                    <p className="text-xs truncate" style={{color:'rgba(255,255,255,0.35)'}}>{auth.email}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 mb-2.5">
+                  <span className={`badge ${ROLE_COLORS[auth.role] || "bg-slate-500/15 text-slate-400"}`}>{auth.role}</span>
+                </div>
+                <div className="flex gap-1">
+                  <button onClick={() => setChangePwd(true)}
+                    className="flex-1 text-xs py-1.5 rounded-lg text-center transition-colors"
+                    style={{background:'rgba(255,255,255,0.06)',color:'rgba(255,255,255,0.5)'}}
+                    onMouseEnter={e => e.target.style.background='rgba(255,255,255,0.1)'}
+                    onMouseLeave={e => e.target.style.background='rgba(255,255,255,0.06)'}>🔒</button>
+                  <button onClick={() => { clearAuth(); onLogout(); }}
+                    className="flex-1 text-xs py-1.5 rounded-lg text-center transition-colors"
+                    style={{background:'rgba(255,255,255,0.06)',color:'rgba(255,255,255,0.5)'}}
+                    onMouseEnter={e => { e.target.style.background='rgba(239,68,68,0.2)'; e.target.style.color='#fca5a5'; }}
+                    onMouseLeave={e => { e.target.style.background='rgba(255,255,255,0.06)'; e.target.style.color='rgba(255,255,255,0.5)'; }}>Out</button>
+                </div>
+              </div>
+            ) : (
+              <button onClick={() => { clearAuth(); onLogout(); }} className="w-full text-lg transition-colors"
+                style={{color:'rgba(255,255,255,0.4)'}}
+                onMouseEnter={e => e.target.style.color='#fca5a5'}
+                onMouseLeave={e => e.target.style.color='rgba(255,255,255,0.4)'}
+                title="Logout">→</button>
+            )}
+          </div>
+        </aside>
+      )}
+
+      {/* ── Main Content ── */}
+      <main ref={contentRef} className="flex-1 overflow-y-auto flex flex-col min-w-0">
+        {/* Top bar */}
+        <header className="app-header h-14 flex items-center gap-3 sticky top-0 z-20 flex-shrink-0 backdrop-blur"
+          style={{paddingLeft:'max(16px, env(safe-area-inset-left, 0px))',paddingRight:'max(16px, env(safe-area-inset-right, 0px))'}}>
+
+          {/* Hamburger */}
+          <button onClick={() => mobile ? setDrawer(true) : setSidebar(s => !s)}
+            className="text-slate-400 hover:text-slate-700 transition-colors p-2 rounded-lg hover:bg-slate-100 flex-shrink-0">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+              <rect y="2" width="16" height="1.5" rx="0.75"/>
+              <rect y="7.25" width="16" height="1.5" rx="0.75"/>
+              <rect y="12.5" width="16" height="1.5" rx="0.75"/>
+            </svg>
+          </button>
+
+          {/* Title */}
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-base flex-shrink-0">{currentNav?.icon}</span>
+            <span className="font-semibold text-slate-700 text-sm truncate">{currentNav?.label}</span>
+          </div>
+
+          {/* First-run banner — hidden on mobile (too cramped) */}
+          {auth.firstRun && !showChangePwd && !mobile && (
+            <div className="hidden sm:flex ml-2 items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-700 fade-in flex-shrink-0">
+              <span>⚠ Set a permanent password</span>
+              <button onClick={() => setChangePwd(true)} className="font-semibold hover:underline">Now</button>
+            </div>
+          )}
+
+          <div className="ml-auto flex items-center gap-2 flex-shrink-0">
+            {/* Online dot — hide on mobile */}
+            {!mobile && (
+              <div className="flex items-center gap-1.5 text-xs" style={{color:'var(--text-muted)'}}>
+                <div className="w-2 h-2 rounded-full" style={{background:'var(--accent-good)'}}/>
+                <span>Connected</span>
+              </div>
+            )}
+            <ThemeToggle theme={theme} onToggle={toggleTheme} />
+            {/* Mobile: avatar opens drawer */}
+            {mobile && (
+              <button onClick={() => setDrawer(true)}
+                className="w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs text-white flex-shrink-0"
+                style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)'}}>
+                {avatarLetter}
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* Panel content */}
+        <div className={`flex-1 max-w-5xl w-full mx-auto panel-shell ${mobile ? 'p-4 pb-24' : 'p-6'}`}>
+          <div key={section} className="section-enter">
+            {section === "home" && <HomePanel auth={auth} onNavigate={navigate} />}
+            {section === "ai" && <AIQueryPanel auth={auth} initialContext={aiContext} />}
+            {section === "data" && <DataPanel auth={auth} />}
+            {section === "explorer" && <ExplorerPanel auth={auth} onAskAI={handleAskAI} />}
+            {section === "schedule" && <SchedulePanel auth={auth} />}
+            {section === "admin" && auth.features?.includes("admin") && <AdminPanel auth={auth} />}
+            {section === "settings" && <SettingsPanel auth={auth} />}
+          </div>
+        </div>
+      </main>
+
+      {/* ── Mobile Bottom Navigation ── */}
+      {mobile && (
+        <nav className="sidebar-shell fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around pb-safe"
+          style={{borderTop:'1px solid rgba(255,255,255,0.06)',minHeight:62,boxShadow:'0 -8px 32px rgba(0,0,0,0.45)'}}>
+          {visibleNav.slice(0, 5).map(n => (
+            <button key={n.key} onClick={() => navigate(n.key)}
+              className="flex flex-col items-center gap-0.5 py-2 px-1 flex-1 transition-all soft-pop"
+              style={{color: section === n.key ? '#c4b5fd' : 'rgba(255,255,255,0.32)'}}>
+              <span className="text-xl leading-none" style={{filter: section === n.key ? 'drop-shadow(0 0 6px rgba(167,139,250,0.6))' : 'none'}}>{n.icon}</span>
+              <span className="text-[10px] font-semibold leading-tight mt-0.5">{n.label.length > 7 ? n.label.slice(0,7) : n.label}</span>
+              {section === n.key && (
+                <div className="rounded-full mt-0.5" style={{width:20,height:3,background:'linear-gradient(90deg,#8b5cf6,#6366f1)',boxShadow:'0 0 8px rgba(139,92,246,0.6)'}}/>
+              )}
+            </button>
+          ))}
+        </nav>
+      )}
+
+      {showChangePwd && <ChangePasswordModal auth={auth} onClose={() => { setChangePwd(false); clearAuth(); onLogout(); }} />}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   APP ROOT
+═══════════════════════════════════════════════ */
+function App() {
+  const [auth, setAuth] = useState(() => loadAuth());
+  /* Hydrate theme even when only the LoginPage is rendered. */
+  const [theme, toggleTheme] = useTheme();
+
+  function handleLogin(session) { setAuth(session); }
+  function handleLogout() { setAuth(null); }
+
+  if (!auth) {
+    return (
+      <div style={{position:'relative'}}>
+        <div style={{position:'fixed', top:14, right:18, zIndex:60}}>
+          <ThemeToggle theme={theme} onToggle={toggleTheme} />
+        </div>
+        <LoginPage onLogin={handleLogin} />
+      </div>
+    );
+  }
+  return <Dashboard auth={auth} onLogout={handleLogout} />;
+}
+
+ReactDOM.render(<App />, document.getElementById("root"));
+</script>
+</body>
+</html>
