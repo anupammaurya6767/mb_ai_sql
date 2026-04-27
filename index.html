@@ -106,7 +106,7 @@ body {
   font-size:13.5px; font-weight:500; color:#64748b; text-decoration:none;
   padding:6px 14px; border-radius:8px; transition:all .15s;
 }
-.nav-links a:hover { color:#1e293b; background:#f1f5f9; }
+.nav-links a:not(.btn-nav):hover { color:#1e293b; background:#f1f5f9; }
 .btn-nav {
   background: linear-gradient(135deg,#7c3aed,#8b5cf6);
   color: white !important; font-weight:700; font-size:13.5px;
@@ -114,7 +114,12 @@ body {
   box-shadow:0 2px 10px rgba(124,58,237,.3);
   transition:all .18s; display:inline-flex; align-items:center; gap:7px;
 }
-.btn-nav:hover { transform:translateY(-1px); box-shadow:0 6px 20px rgba(124,58,237,.4); }
+.btn-nav:hover {
+  transform:translateY(-1px);
+  box-shadow:0 6px 20px rgba(124,58,237,.4);
+  color: white !important;
+  background: linear-gradient(135deg,#6d28d9,#7c3aed) !important;
+}
 .menu-toggle {
   display:none; background:none; border:1px solid #e2e8f0; border-radius:8px;
   width:38px; height:38px; cursor:pointer; flex-direction:column;
@@ -826,10 +831,4 @@ const observer = new IntersectionObserver((entries) => {
   });
 }, { threshold: 0.1 });
 
-document.querySelectorAll('.animate-in').forEach(el => {
-  el.style.animationPlayState = 'paused';
-  observer.observe(el);
-});
-</script>
-</body>
-</html>
+document.querySelectorAll('.an
