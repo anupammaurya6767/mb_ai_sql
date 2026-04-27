@@ -196,36 +196,37 @@
      dark overrides on [data-theme="dark"]. All later rules pull from
      these tokens so a theme swap is instant and consistent. */
   :root[data-theme="light"], :root:not([data-theme]) {
-    --bg-app:        #f6f8fb;
+    --bg-app:        #f5f3ff;
     --bg-surface:    #ffffff;
-    --bg-surface-2:  #fafbfd;
+    --bg-surface-2:  #f3f4f6;
     --bg-elev:       #ffffff;
-    --bg-muted:      #f1f5f9;
-    --bg-hover:      #f8fafc;
+    --bg-muted:      #f3f4f6;
+    --bg-hover:      #f5f3ff;
     --bg-input:      #ffffff;
     --bg-zebra:      #fafbfc;
-    --bg-table-head: linear-gradient(180deg,#f8fafc 0%, #f1f5f9 100%);
+    --bg-table-head: linear-gradient(180deg,#f3f4f6 0%, #e5e7eb 100%);
 
     /* Short aliases for FIX 5 */
-    --bg:            #f8fafc;
+    --bg:            #f5f3ff;
     --surface:       #ffffff;
-    --surface2:      #f1f5f9;
-    --brand-light:   #e0e7ff;
+    --surface2:      #f3f4f6;
+    --surface3:      #e5e7eb;
+    --brand-light:   #ddd6fe;
 
-    --border-soft:   #eef0f4;
-    --border:        #e2e8f0;
-    --border-strong: #cbd5e1;
+    --border-soft:   #e5e7eb;
+    --border:        #e5e7eb;
+    --border-strong: #d1d5db;
 
-    --text:          #0f172a;
-    --text-strong:   #0b1220;
-    --text-muted:    #64748b;
-    --text-soft:     #94a3b8;
+    --text:          #1f2937;
+    --text-strong:   #111827;
+    --text-muted:    #6b7280;
+    --text-soft:     #9ca3af;
     --text-inverse:  #ffffff;
 
-    --brand:         #2563eb;        /* polished indigo-blue */
-    --brand-2:       #7c3aed;        /* violet accent       */
-    --brand-soft:    rgba(37,99,235,.10);
-    --brand-glow:    rgba(37,99,235,.25);
+    --brand:         #7c3aed;
+    --brand-2:       #6d28d9;
+    --brand-soft:    #ede9fe;
+    --brand-glow:    rgba(124,58,237,.25);
 
     --accent-good:   #10b981;
     --accent-warn:   #f59e0b;
@@ -234,54 +235,59 @@
     --shadow-sm: 0 1px 2px rgba(15,23,42,.04), 0 1px 3px rgba(15,23,42,.04);
     --shadow-md: 0 4px 14px rgba(15,23,42,.06), 0 1px 4px rgba(15,23,42,.04);
     --shadow-lg: 0 12px 32px rgba(15,23,42,.08), 0 2px 8px rgba(15,23,42,.04);
+    --card-shadow: 0 2px 12px rgba(124,58,237,0.08);
 
-    --sidebar-bg: linear-gradient(180deg,#0e1326 0%, #131a31 60%, #0b1020 100%);
-    --sidebar-text: #e2e8f0;
-    --sidebar-muted: #94a3b8;
+    --sidebar-bg: linear-gradient(180deg,#ffffff 0%, #ffffff 60%, #ffffff 100%);
+    --sidebar-text: #374151;
+    --sidebar-muted: #6b7280;
+    --sidebar-active: #7c3aed;
+    --sidebar-active-bg: #f5f3ff;
 
-    --header-bg: rgba(255,255,255,.92);
-    --header-border: #eef0f4;
+    --header-bg: rgba(255,255,255,.95);
+    --header-border: #e5e7eb;
 
-    --grid-line: #eef2f6;
-    --grid-line-strong: #d8dee8;
+    --grid-line: #f3f4f6;
+    --grid-line-strong: #e5e7eb;
 
-    --chart-tip-bg: #0b1220;
-    --chart-tip-fg: #f8fafc;
+    --chart-tip-bg: #111827;
+    --chart-tip-fg: #f9fafb;
+    --chart-axis-active: #7c3aed;
 
     color-scheme: light;
   }
 
   :root[data-theme="dark"] {
     --bg-app:        #0a0f1c;
-    --bg-surface:    #111726;
-    --bg-surface-2:  #0e1421;
-    --bg-elev:       #151c2c;
-    --bg-muted:      #1a2233;
-    --bg-hover:      #1c2438;
-    --bg-input:      #131a2a;
-    --bg-zebra:      #131a2a;
-    --bg-table-head: linear-gradient(180deg,#172033 0%, #131a2a 100%);
+    --bg-surface:    #1f2937;
+    --bg-surface-2:  #111827;
+    --bg-elev:       #1f2937;
+    --bg-muted:      #374151;
+    --bg-hover:      #374151;
+    --bg-input:      #1f2937;
+    --bg-zebra:      #1f2937;
+    --bg-table-head: linear-gradient(180deg,#1f2937 0%, #111827 100%);
 
     /* Short aliases for FIX 5 */
-    --bg:            #0f172a;
-    --surface:       #1e293b;
-    --surface2:      #334155;
-    --brand-light:   #312e81;
+    --bg:            #111827;
+    --surface:       #1f2937;
+    --surface2:      #374151;
+    --surface3:      #4b5563;
+    --brand-light:   rgba(139,92,246,0.2);
 
-    --border-soft:   #1e2a44;
-    --border:        #243049;
-    --border-strong: #334163;
+    --border-soft:   rgba(255,255,255,0.06);
+    --border:        rgba(255,255,255,0.08);
+    --border-strong: rgba(255,255,255,0.12);
 
-    --text:          #e6ecf6;
-    --text-strong:   #f5f8ff;
-    --text-muted:    #94a3b8;
-    --text-soft:     #6b7794;
-    --text-inverse:  #0a0f1c;
+    --text:          #e5e7eb;
+    --text-strong:   #f9fafb;
+    --text-muted:    #9ca3af;
+    --text-soft:     #6b7280;
+    --text-inverse:  #111827;
 
-    --brand:         #60a5fa;        /* lighter blue pops on dark */
-    --brand-2:       #a78bfa;
-    --brand-soft:    rgba(96,165,250,.14);
-    --brand-glow:    rgba(96,165,250,.30);
+    --brand:         #8b5cf6;
+    --brand-2:       #7c3aed;
+    --brand-soft:    rgba(139,92,246,0.15);
+    --brand-glow:    rgba(139,92,246,0.30);
 
     --accent-good:   #34d399;
     --accent-warn:   #fbbf24;
@@ -290,19 +296,23 @@
     --shadow-sm: 0 1px 2px rgba(0,0,0,.4);
     --shadow-md: 0 4px 14px rgba(0,0,0,.45);
     --shadow-lg: 0 16px 40px rgba(0,0,0,.55);
+    --card-shadow: 0 4px 24px rgba(0,0,0,0.4);
 
-    --sidebar-bg: linear-gradient(180deg,#0a0f1c 0%, #0d1322 60%, #070b15 100%);
-    --sidebar-text: #e2e8f0;
-    --sidebar-muted: #8a96b0;
+    --sidebar-bg: linear-gradient(180deg,#0d1117 0%, #0d1117 60%, #0d1117 100%);
+    --sidebar-text: #d1d5db;
+    --sidebar-muted: #9ca3af;
+    --sidebar-active: #8b5cf6;
+    --sidebar-active-bg: rgba(139,92,246,0.15);
 
-    --header-bg: rgba(15,21,36,.85);
-    --header-border: #1e2a44;
+    --header-bg: rgba(17,24,39,0.92);
+    --header-border: rgba(255,255,255,0.08);
 
-    --grid-line: #1f2a40;
-    --grid-line-strong: #2c3958;
+    --grid-line: #1f2937;
+    --grid-line-strong: #374151;
 
-    --chart-tip-bg: #f8fafc;
-    --chart-tip-fg: #0b1220;
+    --chart-tip-bg: #f9fafb;
+    --chart-tip-fg: #111827;
+    --chart-axis-active: #8b5cf6;
 
     color-scheme: dark;
   }
@@ -1253,6 +1263,74 @@ function SmartChart({ rows, label }) {
 }
 
 /* ═══════════════════════════════════════════════
+   ChartWithToggle — Bar/Line/Pie toggle, default=line
+═══════════════════════════════════════════════ */
+function ChartWithToggle({ rows, labelCol, valueCols, valueCol, title, icon }) {
+  const [chartType, setChartType] = useState('line');
+  const pieCol = valueCol || (valueCols && valueCols[0]);
+  if (!rows || rows.length === 0) return null;
+  const typeOpts = [
+    { v: 'bar',  icon: '📊', label: 'Bar'  },
+    { v: 'line', icon: '📈', label: 'Line' },
+    { v: 'pie',  icon: '🥧', label: 'Pie'  },
+  ];
+  return (
+    <div style={{ marginBottom: 28 }}>
+      {/* header */}
+      <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:10, flexWrap:'wrap', gap:8 }}>
+        <p style={{ fontWeight:700, fontSize:14, color:'var(--text-strong)', margin:0 }}>
+          {icon && <span style={{ marginRight:6 }}>{icon}</span>}{title}
+        </p>
+        {/* Chart type toggle pill */}
+        <div style={{
+          display:'flex', gap:2, background:'var(--surface2)', borderRadius:10,
+          padding:3, border:'1px solid var(--border)',
+        }}>
+          {typeOpts.map(({ v, icon: ic, label }) => (
+            <button key={v} onClick={() => setChartType(v)} style={{
+              padding:'4px 12px', borderRadius:8, border:'none', cursor:'pointer',
+              fontSize:11, fontWeight:700, display:'flex', alignItems:'center', gap:4,
+              background: chartType === v ? 'var(--brand)' : 'transparent',
+              color:      chartType === v ? '#fff' : 'var(--text-muted)',
+              transition: 'all 0.15s ease',
+              boxShadow:  chartType === v ? '0 1px 6px rgba(124,58,237,.4)' : 'none',
+            }}>
+              <span>{ic}</span><span>{label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      {/* chart */}
+      {chartType === 'bar'  && <BarChart  rows={rows} labelCol={labelCol} valueCols={valueCols || [valueCol]} title={title} barOrientation="auto" />}
+      {chartType === 'line' && <LineChart rows={rows} labelCol={labelCol} valueCols={valueCols || [valueCol]} title={title} />}
+      {chartType === 'pie'  && <PieChart  rows={rows} labelCol={labelCol} valueCol={pieCol}                   title={title} />}
+      {/* top performer */}
+      {rows.length > 0 && (() => {
+        const sorted = [...rows].sort((a,b) => {
+          const valA = parseFloat(a[valueCols?.[0] || valueCol] || 0);
+          const valB = parseFloat(b[valueCols?.[0] || valueCol] || 0);
+          return valB - valA;
+        });
+        const top = sorted[0];
+        const topLabel = top[labelCol] || '—';
+        const topVal = parseFloat(top[valueCols?.[0] || valueCol] || 0);
+        const total = rows.reduce((s,r) => s + parseFloat(r[valueCols?.[0] || valueCol] || 0), 0);
+        const pct = total > 0 ? ((topVal / total) * 100).toFixed(1) : '0';
+        return (
+          <div style={{
+            marginTop:8, padding:'6px 12px', borderRadius:8,
+            background:'var(--brand-soft)', border:'1px solid var(--brand-light)',
+            fontSize:11, color:'var(--brand)', fontWeight:600, display:'inline-flex', alignItems:'center', gap:6,
+          }}>
+            🏆 Top: <strong>{topLabel}</strong> — {pct}% of total
+          </div>
+        );
+      })()}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
    THEME TOGGLE — sun/moon pill that lives in the header
 ═══════════════════════════════════════════════ */
 function ThemeToggle({ theme, onToggle }) {
@@ -1941,15 +2019,12 @@ function SalesPeriodPanel({ auth }) {
           {/* Trend chart — show for non-Today periods */}
           {period !== 'today' && trendChartRows.length > 0 && (
             <div className="chart-wrapper">
-              <p className="text-xs font-bold mb-3 uppercase tracking-wider" style={{color:'var(--text-muted)'}}>
-                {period === 'mtd' ? 'Date-wise Trend' : 'Month-wise Trend'}
-              </p>
-              <BarChart
+              <ChartWithToggle
                 rows={trendChartRows}
                 labelCol="label"
                 valueCols={[displayValueCol]}
-                title={period === 'mtd' ? `${periodLabel} — Daily Sales` : `${periodLabel} — Monthly Sales`}
-                forceVertical={true}
+                title="Trend"
+                icon="📅"
               />
             </div>
           )}
@@ -1957,12 +2032,12 @@ function SalesPeriodPanel({ auth }) {
           {/* Branch chart */}
           {branchChartRows.length > 0 && (
             <div className="chart-wrapper">
-              <p className="text-xs font-bold mb-3 uppercase tracking-wider" style={{color:'var(--text-muted)'}}>Sales by Branch</p>
-              <BarChart
+              <ChartWithToggle
                 rows={branchChartRows}
                 labelCol="label"
                 valueCols={[displayValueCol]}
-                title={`${periodLabel} — Branch Sales`}
+                title="Sales by Branch"
+                icon="🏬"
               />
             </div>
           )}
@@ -1970,14 +2045,12 @@ function SalesPeriodPanel({ auth }) {
           {/* Department chart (AI) */}
           {deptChartRows.length > 0 && (
             <div className="chart-wrapper">
-              <p className="text-xs font-bold mb-1 uppercase tracking-wider" style={{color:'var(--text-muted)'}}>
-                Sales by Department <span style={{color:'var(--brand)',fontWeight:700,fontSize:10}}>✨ AI</span>
-              </p>
-              <BarChart
+              <ChartWithToggle
                 rows={deptChartRows}
                 labelCol="label"
                 valueCols={['SaleNetAmount']}
-                title={`${periodLabel} — Department Sales`}
+                title="Sales by Department ✨"
+                icon="🏢"
               />
             </div>
           )}
@@ -1985,14 +2058,12 @@ function SalesPeriodPanel({ auth }) {
           {/* Category chart (AI) */}
           {catChartRows.length > 0 && (
             <div className="chart-wrapper">
-              <p className="text-xs font-bold mb-1 uppercase tracking-wider" style={{color:'var(--text-muted)'}}>
-                Sales by Category <span style={{color:'var(--brand)',fontWeight:700,fontSize:10}}>✨ AI</span>
-              </p>
-              <BarChart
+              <ChartWithToggle
                 rows={catChartRows}
                 labelCol="label"
                 valueCols={['SaleNetAmount']}
-                title={`${periodLabel} — Category Sales`}
+                title="Sales by Category ✨"
+                icon="🏷️"
               />
             </div>
           )}
@@ -2764,68 +2835,46 @@ function AIQueryPanel({ auth, initialContext }) {
 
                 {/* Trend chart — non-Today periods */}
                 {dateRows.length > 0 && (
-                  <div>
-                    <p className="text-xs font-semibold mb-2 uppercase tracking-wider" style={{color:'var(--text-muted)'}}>
-                      {period === "mtd" || period === "custom" ? "Date-wise Trend" : "Month-wise Trend"}
-                    </p>
-                    <BarChart
-                      rows={dateRows}
-                      labelCol="label"
-                      valueCols={[valueCol]}
-                      title={period === "mtd" || period === "custom" ? "Date-wise Sales" : "Month-wise Sales"}
-                      forceVertical={true}
-                      barOrientation={barAxis}
-                    />
-                  </div>
+                  <ChartWithToggle
+                    rows={dateRows}
+                    labelCol="label"
+                    valueCols={[valueCol]}
+                    title="Trend"
+                    icon="📅"
+                  />
                 )}
 
                 {/* Branch chart */}
                 {branchRows.length > 0 && (
-                  <div>
-                    <p className="text-xs font-semibold mb-2 uppercase tracking-wider" style={{color:'var(--text-muted)'}}>
-                      Sales by Branch {drill[branchOpt?.col] ? <span style={{color:'var(--brand)'}}>· Filter: {drill[branchOpt?.col]}</span> : ''}
-                    </p>
-                    <BarChart
-                      rows={branchRows}
-                      labelCol="label"
-                      valueCols={[valueCol]}
-                      title="Branch-wise Sales"
-                      onPointClick={clickFilter(branchCol || "BranchAlias")}
-                      barOrientation={barAxis}
-                    />
-                  </div>
+                  <ChartWithToggle
+                    rows={branchRows}
+                    labelCol="label"
+                    valueCols={[valueCol]}
+                    title="Sales by Branch"
+                    icon="🏬"
+                  />
                 )}
 
                 {/* Dept chart — from AI rows */}
                 {deptChartRows.length > 0 && (
-                  <div>
-                    <p className="text-xs font-semibold mb-2 uppercase tracking-wider" style={{color:'var(--text-muted)'}}>
-                      Sales by Department <span style={{color:'var(--brand)',fontWeight:700,fontSize:10}}>✨ AI</span>
-                    </p>
-                    <BarChart
-                      rows={deptChartRows}
-                      labelCol="label"
-                      valueCols={['SaleNetAmount']}
-                      title="Department-wise Sales"
-                      barOrientation={barAxis}
-                    />
-                  </div>
+                  <ChartWithToggle
+                    rows={deptChartRows}
+                    labelCol="label"
+                    valueCols={['SaleNetAmount']}
+                    title="Sales by Department ✨"
+                    icon="🏢"
+                  />
                 )}
 
                 {/* Category chart — from AI rows */}
                 {catChartRows.length > 0 && (
-                  <div>
-                    <p className="text-xs font-semibold mb-2 uppercase tracking-wider" style={{color:'var(--text-muted)'}}>
-                      Sales by Category <span style={{color:'var(--brand)',fontWeight:700,fontSize:10}}>✨ AI</span>
-                    </p>
-                    <BarChart
-                      rows={catChartRows}
-                      labelCol="label"
-                      valueCols={['SaleNetAmount']}
-                      title="Category-wise Sales"
-                      barOrientation={barAxis}
-                    />
-                  </div>
+                  <ChartWithToggle
+                    rows={catChartRows}
+                    labelCol="label"
+                    valueCols={['SaleNetAmount']}
+                    title="Sales by Category ✨"
+                    icon="🏷️"
+                  />
                 )}
 
                 {!hasAny && (
@@ -3854,45 +3903,4 @@ function Dashboard({ auth, onLogout }) {
               className="flex flex-col items-center gap-0.5 py-2 px-1 flex-1 transition-all soft-pop"
               style={{color: section === n.key ? '#c4b5fd' : 'rgba(255,255,255,0.32)'}}>
               <span className="text-xl leading-none" style={{filter: section === n.key ? 'drop-shadow(0 0 6px rgba(167,139,250,0.6))' : 'none'}}>{n.icon}</span>
-              <span className="text-[10px] font-semibold leading-tight mt-0.5">{n.label.length > 7 ? n.label.slice(0,7) : n.label}</span>
-              {section === n.key && (
-                <div className="rounded-full mt-0.5" style={{width:20,height:3,background:'linear-gradient(90deg,#8b5cf6,#6366f1)',boxShadow:'0 0 8px rgba(139,92,246,0.6)'}}/>
-              )}
-            </button>
-          ))}
-        </nav>
-      )}
-
-      {showChangePwd && <ChangePasswordModal auth={auth} onClose={() => { setChangePwd(false); clearAuth(); onLogout(); }} />}
-    </div>
-  );
-}
-
-/* ═══════════════════════════════════════════════
-   APP ROOT
-═══════════════════════════════════════════════ */
-function App() {
-  const [auth, setAuth] = useState(() => loadAuth());
-  /* Hydrate theme even when only the LoginPage is rendered. */
-  const [theme, toggleTheme] = useTheme();
-
-  function handleLogin(session) { setAuth(session); }
-  function handleLogout() { setAuth(null); }
-
-  if (!auth) {
-    return (
-      <div style={{position:'relative'}}>
-        <div style={{position:'fixed', top:14, right:18, zIndex:60}}>
-          <ThemeToggle theme={theme} onToggle={toggleTheme} />
-        </div>
-        <LoginPage onLogin={handleLogin} />
-      </div>
-    );
-  }
-  return <Dashboard auth={auth} onLogout={handleLogout} />;
-}
-
-ReactDOM.render(<App />, document.getElementById("root"));
-</script>
-</body>
-</html>
+              <span className="text-[10px] font-semibold leading-tight mt-0.5">{n.label.length > 7 ? n.label.slice(0,7) : n.label
