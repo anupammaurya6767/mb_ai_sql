@@ -3903,4 +3903,45 @@ function Dashboard({ auth, onLogout }) {
               className="flex flex-col items-center gap-0.5 py-2 px-1 flex-1 transition-all soft-pop"
               style={{color: section === n.key ? '#c4b5fd' : 'rgba(255,255,255,0.32)'}}>
               <span className="text-xl leading-none" style={{filter: section === n.key ? 'drop-shadow(0 0 6px rgba(167,139,250,0.6))' : 'none'}}>{n.icon}</span>
-              <span className="text-[10px] font-semibold leading-tight mt-0.5">{n.label.length > 7 ? n.label.slice(0,7) : n.label
+              <span className="text-[10px] font-semibold leading-tight mt-0.5">{n.label.length > 7 ? n.label.slice(0,7) : n.label}</span>
+              {section === n.key && (
+                <div className="rounded-full mt-0.5" style={{width:20,height:3,background:'linear-gradient(90deg,#8b5cf6,#6366f1)',boxShadow:'0 0 8px rgba(139,92,246,0.6)'}}/>
+              )}
+            </button>
+          ))}
+        </nav>
+      )}
+
+      {showChangePwd && <ChangePasswordModal auth={auth} onClose={() => { setChangePwd(false); clearAuth(); onLogout(); }} />}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   APP ROOT
+═══════════════════════════════════════════════ */
+function App() {
+  const [auth, setAuth] = useState(() => loadAuth());
+  /* Hydrate theme even when only the LoginPage is rendered. */
+  const [theme, toggleTheme] = useTheme();
+
+  function handleLogin(session) { setAuth(session); }
+  function handleLogout() { setAuth(null); }
+
+  if (!auth) {
+    return (
+      <div style={{position:'relative'}}>
+        <div style={{position:'fixed', top:14, right:18, zIndex:60}}>
+          <ThemeToggle theme={theme} onToggle={toggleTheme} />
+        </div>
+        <LoginPage onLogin={handleLogin} />
+      </div>
+    );
+  }
+  return <Dashboard auth={auth} onLogout={handleLogout} />;
+}
+
+ReactDOM.render(<App />, document.getElementById("root"));
+</script>
+</body>
+</html>
