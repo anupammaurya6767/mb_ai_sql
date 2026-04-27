@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
 <meta name="google-site-verification" content="kSH7dmadOjytmB2_PAXoYomb-d8YnogWchpgnpEuELE"/>
 <title>Smart ERP · Business Intelligence Dashboard</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%237c3aed'/%3E%3Ctext x='16' y='23' text-anchor='middle' font-size='20' fill='white'%3E✦%3C/text%3E%3C/svg%3E" type="image/svg+xml"/>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
@@ -1812,15 +1813,17 @@ const AI_GROUPBY_KEYS = ['cat', 'dept'];
 /* AI question templates for Category and Department */
 function buildAIGroupQuestion(groupKey, from, to) {
   if (groupKey === 'trend_daily') {
-    return `Day-wise sales from ${from} to ${to}. Use dbo.VwAISalesData. ` +
-      `SELECT CONVERT(varchar(12), InvoiceDt, 105) AS SaleDate, SUM(SaleNetAmount) AS DailySales ` +
-      `FROM dbo.VwAISalesData WHERE InvoiceDt >= CONVERT(date,@from,105) AND InvoiceDt <= CONVERT(date,@to,105) ` +
+    return `Day-wise sales AND invoice count from ${from} to ${to}. Use dbo.VwAISalesData. ` +
+      `SELECT CONVERT(varchar(12), InvoiceDt, 105) AS SaleDate, ` +
+      `SUM(SaleNetAmount) AS TotalSales, COUNT(DISTINCT InvoiceNo) AS InvoiceCount ` +
+      `FROM dbo.VwAISalesData WHERE CONVERT(date,InvoiceDt) BETWEEN CONVERT(date,'${from}',105) AND CONVERT(date,'${to}',105) ` +
       `GROUP BY CONVERT(date, InvoiceDt) ORDER BY CONVERT(date, InvoiceDt) ASC.`;
   }
   if (groupKey === 'trend_monthly') {
-    return `Month-wise sales totals from ${from} to ${to}. Use dbo.VwAISalesData. ` +
-      `SELECT FORMAT(InvoiceDt, 'MMM yyyy') AS SaleMonth, SUM(SaleNetAmount) AS MonthlySales ` +
-      `FROM dbo.VwAISalesData WHERE InvoiceDt >= CONVERT(date,@from,105) AND InvoiceDt <= CONVERT(date,@to,105) ` +
+    return `Month-wise sales AND invoice count from ${from} to ${to}. Use dbo.VwAISalesData. ` +
+      `SELECT FORMAT(InvoiceDt, 'MMM yyyy') AS SaleMonth, ` +
+      `SUM(SaleNetAmount) AS TotalSales, COUNT(DISTINCT InvoiceNo) AS InvoiceCount ` +
+      `FROM dbo.VwAISalesData WHERE CONVERT(date,InvoiceDt) BETWEEN CONVERT(date,'${from}',105) AND CONVERT(date,'${to}',105) ` +
       `GROUP BY YEAR(InvoiceDt), MONTH(InvoiceDt), FORMAT(InvoiceDt,'MMM yyyy') ` +
       `ORDER BY YEAR(InvoiceDt), MONTH(InvoiceDt) ASC.`;
   }
@@ -2015,17 +2018,26 @@ function SalesPeriodPanel({ auth }) {
     return aggregateBy(rows, col, valueCol).slice(0, 30).map(r => ({ label: r.label, [valueCol]: r.value }));
   }, [branchAiRows, rows, valueCol]);
 
-  /* Trend chart rows — built from AI time-series query result */
+  /* Trend chart rows — built from AI time-series query (TotalSales + InvoiceCount dual series) */
   const trendChartRows = useMemo(() => {
     if (!trendAiRows?.length) return [];
-    // Find the label col (date/month string) and value col (sales amount)
     const keys = Object.keys(trendAiRows[0]);
+    // Label: first date/month string column
     const labelCol = keys.find(k => /date|month|day|saledate|salemonth/i.test(k)) || keys[0];
-    const valCol   = pickAIValueCol(trendAiRows);
-    if (!labelCol || !valCol) return [];
+    // Sales value
+    const salesCol = keys.find(k => /totalsales|saleamount|salenetamount|netsales/i.test(k))
+                  || keys.find(k => /sales|amount|net|revenue/i.test(k) && !/count/i.test(k))
+                  || keys[1];
+    // Count column (optional)
+    const countCol = keys.find(k => /count|invoice.*count|txn|transaction/i.test(k));
+    if (!labelCol || !salesCol) return [];
     return trendAiRows
-      .filter(r => r[labelCol] != null && parseFloat(r[valCol]) > 0)
-      .map(r => ({ label: String(r[labelCol]), SaleNetAmount: parseFloat(r[valCol]) || 0 }));
+      .filter(r => r[labelCol] != null)
+      .map(r => {
+        const row = { label: String(r[labelCol]), TotalSales: parseFloat(r[salesCol]) || 0 };
+        if (countCol) row.InvoiceCount = parseFloat(r[countCol]) || 0;
+        return row;
+      });
   }, [trendAiRows]);
 
   /* Build AI chart rows for dept */
@@ -2097,14 +2109,14 @@ function SalesPeriodPanel({ auth }) {
 
       {!loading && hasAnyData && (
         <div className="space-y-5">
-          {/* Trend chart — show for non-Today periods */}
+          {/* Trend chart — show for non-Today periods (dual series: TotalSales + InvoiceCount) */}
           {period !== 'today' && trendChartRows.length > 0 && (
             <div className="chart-wrapper">
               <ChartWithToggle
                 rows={trendChartRows}
                 labelCol="label"
-                valueCols={[displayValueCol]}
-                title="Trend"
+                valueCols={trendChartRows[0]?.InvoiceCount != null ? ['TotalSales', 'InvoiceCount'] : ['TotalSales']}
+                title={period === 'mtd' ? 'MTD Daily — Sales & Invoice Count' : 'Monthly Trend — Sales & Invoice Count'}
                 icon="📅"
               />
             </div>
@@ -3889,140 +3901,4 @@ function Dashboard({ auth, onLogout }) {
                 </div>
                 <div className="flex gap-1">
                   <button onClick={() => setChangePwd(true)}
-                    className="flex-1 text-xs py-1.5 rounded-lg text-center transition-colors"
-                    style={{background:'rgba(255,255,255,0.06)',color:'rgba(255,255,255,0.5)'}}
-                    onMouseEnter={e => e.target.style.background='rgba(255,255,255,0.1)'}
-                    onMouseLeave={e => e.target.style.background='rgba(255,255,255,0.06)'}>🔒</button>
-                  <button onClick={() => { clearAuth(); onLogout(); }}
-                    className="flex-1 text-xs py-1.5 rounded-lg text-center transition-colors"
-                    style={{background:'rgba(255,255,255,0.06)',color:'rgba(255,255,255,0.5)'}}
-                    onMouseEnter={e => { e.target.style.background='rgba(239,68,68,0.2)'; e.target.style.color='#fca5a5'; }}
-                    onMouseLeave={e => { e.target.style.background='rgba(255,255,255,0.06)'; e.target.style.color='rgba(255,255,255,0.5)'; }}>Out</button>
-                </div>
-              </div>
-            ) : (
-              <button onClick={() => { clearAuth(); onLogout(); }} className="w-full text-lg transition-colors"
-                style={{color:'rgba(255,255,255,0.4)'}}
-                onMouseEnter={e => e.target.style.color='#fca5a5'}
-                onMouseLeave={e => e.target.style.color='rgba(255,255,255,0.4)'}
-                title="Logout">→</button>
-            )}
-          </div>
-        </aside>
-      )}
-
-      {/* ── Main Content ── */}
-      <main ref={contentRef} className="flex-1 overflow-y-auto flex flex-col min-w-0">
-        {/* Top bar */}
-        <header className="app-header h-14 flex items-center gap-3 sticky top-0 z-20 flex-shrink-0 backdrop-blur"
-          style={{paddingLeft:'max(16px, env(safe-area-inset-left, 0px))',paddingRight:'max(16px, env(safe-area-inset-right, 0px))'}}>
-
-          {/* Hamburger */}
-          <button onClick={() => mobile ? setDrawer(true) : setSidebar(s => !s)}
-            className="text-slate-400 hover:text-slate-700 transition-colors p-2 rounded-lg hover:bg-slate-100 flex-shrink-0">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-              <rect y="2" width="16" height="1.5" rx="0.75"/>
-              <rect y="7.25" width="16" height="1.5" rx="0.75"/>
-              <rect y="12.5" width="16" height="1.5" rx="0.75"/>
-            </svg>
-          </button>
-
-          {/* Title */}
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-base flex-shrink-0">{currentNav?.icon}</span>
-            <span className="font-semibold text-slate-700 text-sm truncate">{currentNav?.label}</span>
-          </div>
-
-          {/* First-run banner — hidden on mobile (too cramped) */}
-          {auth.firstRun && !showChangePwd && !mobile && (
-            <div className="hidden sm:flex ml-2 items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-700 fade-in flex-shrink-0">
-              <span>⚠ Set a permanent password</span>
-              <button onClick={() => setChangePwd(true)} className="font-semibold hover:underline">Now</button>
-            </div>
-          )}
-
-          <div className="ml-auto flex items-center gap-2 flex-shrink-0">
-            {/* Online dot — hide on mobile */}
-            {!mobile && (
-              <div className="flex items-center gap-1.5 text-xs" style={{color:'var(--text-muted)'}}>
-                <div className="w-2 h-2 rounded-full" style={{background:'var(--accent-good)'}}/>
-                <span>Connected</span>
-              </div>
-            )}
-            <ThemeToggle theme={theme} onToggle={toggleTheme} />
-            {/* Mobile: avatar opens drawer */}
-            {mobile && (
-              <button onClick={() => setDrawer(true)}
-                className="w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs text-white flex-shrink-0"
-                style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)'}}>
-                {avatarLetter}
-              </button>
-            )}
-          </div>
-        </header>
-
-        {/* Panel content */}
-        <div className={`flex-1 max-w-5xl w-full mx-auto panel-shell ${mobile ? 'p-4 pb-24' : 'p-6'}`}>
-          <div key={section} className="section-enter">
-            {section === "home" && <HomePanel auth={auth} onNavigate={navigate} />}
-            {section === "ai" && <AIQueryPanel auth={auth} initialContext={aiContext} />}
-            {section === "data" && <DataPanel auth={auth} />}
-            {section === "explorer" && <ExplorerPanel auth={auth} onAskAI={handleAskAI} />}
-            {section === "schedule" && <SchedulePanel auth={auth} />}
-            {section === "admin" && auth.features?.includes("admin") && <AdminPanel auth={auth} />}
-            {section === "settings" && <SettingsPanel auth={auth} />}
-          </div>
-        </div>
-      </main>
-
-      {/* ── Mobile Bottom Navigation ── */}
-      {mobile && (
-        <nav className="sidebar-shell fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around pb-safe"
-          style={{borderTop:'1px solid rgba(255,255,255,0.06)',minHeight:62,boxShadow:'0 -8px 32px rgba(0,0,0,0.45)'}}>
-          {visibleNav.slice(0, 5).map(n => (
-            <button key={n.key} onClick={() => navigate(n.key)}
-              className="flex flex-col items-center gap-0.5 py-2 px-1 flex-1 transition-all soft-pop"
-              style={{color: section === n.key ? '#c4b5fd' : 'rgba(255,255,255,0.32)'}}>
-              <span className="text-xl leading-none" style={{filter: section === n.key ? 'drop-shadow(0 0 6px rgba(167,139,250,0.6))' : 'none'}}>{n.icon}</span>
-              <span className="text-[10px] font-semibold leading-tight mt-0.5">{n.label.length > 7 ? n.label.slice(0,7) : n.label}</span>
-              {section === n.key && (
-                <div className="rounded-full mt-0.5" style={{width:20,height:3,background:'linear-gradient(90deg,#8b5cf6,#6366f1)',boxShadow:'0 0 8px rgba(139,92,246,0.6)'}}/>
-              )}
-            </button>
-          ))}
-        </nav>
-      )}
-
-      {showChangePwd && <ChangePasswordModal auth={auth} onClose={() => { setChangePwd(false); clearAuth(); onLogout(); }} />}
-    </div>
-  );
-}
-
-/* ═══════════════════════════════════════════════
-   APP ROOT
-═══════════════════════════════════════════════ */
-function App() {
-  const [auth, setAuth] = useState(() => loadAuth());
-  /* Hydrate theme even when only the LoginPage is rendered. */
-  const [theme, toggleTheme] = useTheme();
-
-  function handleLogin(session) { setAuth(session); }
-  function handleLogout() { setAuth(null); }
-
-  if (!auth) {
-    return (
-      <div style={{position:'relative'}}>
-        <div style={{position:'fixed', top:14, right:18, zIndex:60}}>
-          <ThemeToggle theme={theme} onToggle={toggleTheme} />
-        </div>
-        <LoginPage onLogin={handleLogin} />
-      </div>
-    );
-  }
-  return <Dashboard auth={auth} onLogout={handleLogout} />;
-}
-
-ReactDOM.render(<App />, document.getElementById("root"));
-</script>
-</body>
-</html>
+                    className="flex-1 text-xs py-1.5 rounded-lg text-center t
