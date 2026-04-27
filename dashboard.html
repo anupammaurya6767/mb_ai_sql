@@ -751,9 +751,17 @@ function detectChart(rows) {
   if (keys.length < 2) return null;
 
   const numericKeys = keys.filter(k => isNumericCol(rows, k) && !looksLikeId(rows, k));
-  const labelKeys   = keys.filter(k => !numericKeys.includes(k));
+  let labelKeys   = keys.filter(k => !numericKeys.includes(k));
 
-  if (numericKeys.length === 0 || labelKeys.length === 0) return null;
+  // All-numeric result (e.g. Yr, Mo, TotalSales) — force first col as label
+  if (numericKeys.length === 0) return null;
+  if (labelKeys.length === 0) {
+    // Promote first column to label (treat year/month numbers as categories)
+    labelKeys = [keys[0]];
+    // Remove it from numericKeys so it's not treated as a value
+    numericKeys.splice(numericKeys.indexOf(keys[0]), 1);
+    if (numericKeys.length === 0) return null;
+  }
 
   // Make sure there are actual positive values (not all zeros/nulls)
   const hasMeaningful = numericKeys.some(k =>
@@ -1803,6 +1811,19 @@ const AI_GROUPBY_KEYS = ['cat', 'dept'];
 
 /* AI question templates for Category and Department */
 function buildAIGroupQuestion(groupKey, from, to) {
+  if (groupKey === 'trend_daily') {
+    return `Day-wise sales from ${from} to ${to}. Use dbo.VwAISalesData. ` +
+      `SELECT CONVERT(varchar(12), InvoiceDt, 105) AS SaleDate, SUM(SaleNetAmount) AS DailySales ` +
+      `FROM dbo.VwAISalesData WHERE InvoiceDt >= CONVERT(date,@from,105) AND InvoiceDt <= CONVERT(date,@to,105) ` +
+      `GROUP BY CONVERT(date, InvoiceDt) ORDER BY CONVERT(date, InvoiceDt) ASC.`;
+  }
+  if (groupKey === 'trend_monthly') {
+    return `Month-wise sales totals from ${from} to ${to}. Use dbo.VwAISalesData. ` +
+      `SELECT FORMAT(InvoiceDt, 'MMM yyyy') AS SaleMonth, SUM(SaleNetAmount) AS MonthlySales ` +
+      `FROM dbo.VwAISalesData WHERE InvoiceDt >= CONVERT(date,@from,105) AND InvoiceDt <= CONVERT(date,@to,105) ` +
+      `GROUP BY YEAR(InvoiceDt), MONTH(InvoiceDt), FORMAT(InvoiceDt,'MMM yyyy') ` +
+      `ORDER BY YEAR(InvoiceDt), MONTH(InvoiceDt) ASC.`;
+  }
   if (groupKey === 'branch') {
     return `Top 30 branches by total SaleNetAmount from ${from} to ${to}. ` +
       `JOIN dbo.VwAISalesData s with dbo.VwMstBranchEntry b on s.BranchId = b.BranchId. ` +
@@ -1858,7 +1879,8 @@ function pickAIValueCol(rows) {
 function SalesPeriodPanel({ auth }) {
   const [period,        setPeriod]      = useState('mtd');
   const [loading,       setLoading]     = useState(false);
-  const [rows,          setRows]        = useState(null);     // flat dataset rows
+  const [rows,          setRows]        = useState(null);     // flat dataset rows (kept for KPI stats)
+  const [trendAiRows,   setTrendAiRows]  = useState(null);   // AI trend rows (daily or monthly)
   const [branchAiRows,  setBranchAiRows] = useState(null);   // AI branch rows (BranchAlias)
   const [deptAiRows,    setDeptAiRows]  = useState(null);    // AI dept rows
   const [catAiRows,     setCatAiRows]   = useState(null);    // AI cat rows
@@ -1895,49 +1917,52 @@ function SalesPeriodPanel({ auth }) {
     return keys.find(k => /invoicedt|date|dt|day|created/i.test(k)) || null;
   }, [rows]);
 
-  /* ── Load ALL data: flat dataset + branch AI + dept AI + cat AI ── */
+  /* Helper: call AI query, return data array or [] on failure */
+  function aiQ(question) {
+    return apiFetch('/api/query/adaptive', {
+      method: 'POST',
+      body: { question, tableHint: 'dbo.VwAISalesData' },
+      token: auth.token,
+    }).then(resp => Array.isArray(resp?.data) ? resp.data : Array.isArray(resp) ? resp : [])
+      .catch(() => []);
+  }
+
+  /* ── Load ALL data: trend AI + branch AI + dept AI + cat AI ── */
   async function loadAll(p) {
     if (!salesDataset) return;
     const activePeriod = p || period;
-    setLoading(true); setError(''); setRows(null); setBranchAiRows(null); setDeptAiRows(null); setCatAiRows(null);
+    setLoading(true); setError('');
+    setRows(null); setTrendAiRows(null); setBranchAiRows(null); setDeptAiRows(null); setCatAiRows(null);
     const { from, to } = getPeriodRange(activePeriod);
     try {
-      // Load flat dataset
-      const params = new URLSearchParams({ limit: '5000', from, to });
+      // Flat dataset — for KPI summary stats only (no date filter needed)
+      const params = new URLSearchParams({ limit: '2000', from, to });
       const flatPromise = apiFetch(
         `/api/dataset/${encodeURIComponent(salesDataset.key)}?${params}`,
         { token: auth.token }
       ).then(d => Array.isArray(d) ? d : []).catch(() => []);
 
-      // Load branch AI query (for BranchAlias via JOIN with VwMstBranchEntry)
-      const branchQ = buildAIGroupQuestion('branch', from, to);
-      const branchPromise = apiFetch('/api/query/adaptive', {
-        method: 'POST',
-        body: { question: branchQ, tableHint: 'dbo.VwAISalesData' },
-        token: auth.token,
-      }).then(resp => Array.isArray(resp?.data) ? resp.data : Array.isArray(resp) ? resp : [])
-        .catch(() => []);
+      // Trend AI query — daily for MTD, monthly for QTD/YTD/6M, none for Today
+      const useMonthlyTrend = ['qtd', 'ytd', '6m'].includes(activePeriod);
+      const trendKey = activePeriod === 'today' ? null : (useMonthlyTrend ? 'trend_monthly' : 'trend_daily');
+      const trendPromise = trendKey
+        ? aiQ(buildAIGroupQuestion(trendKey, from, to))
+        : Promise.resolve([]);
 
-      // Load dept AI query
-      const deptQ = buildAIGroupQuestion('dept', from, to);
-      const deptPromise = apiFetch('/api/query/adaptive', {
-        method: 'POST',
-        body: { question: deptQ, tableHint: 'dbo.VwAISalesData' },
-        token: auth.token,
-      }).then(resp => Array.isArray(resp?.data) ? resp.data : Array.isArray(resp) ? resp : [])
-        .catch(() => []);
+      // Branch AI query (BranchAlias via JOIN with VwMstBranchEntry)
+      const branchPromise = aiQ(buildAIGroupQuestion('branch', from, to));
 
-      // Load cat AI query
-      const catQ = buildAIGroupQuestion('cat', from, to);
-      const catPromise = apiFetch('/api/query/adaptive', {
-        method: 'POST',
-        body: { question: catQ, tableHint: 'dbo.VwAISalesData' },
-        token: auth.token,
-      }).then(resp => Array.isArray(resp?.data) ? resp.data : Array.isArray(resp) ? resp : [])
-        .catch(() => []);
+      // Dept AI query
+      const deptPromise = aiQ(buildAIGroupQuestion('dept', from, to));
 
-      const [flatData, branchData, deptData, catData] = await Promise.all([flatPromise, branchPromise, deptPromise, catPromise]);
+      // Cat AI query
+      const catPromise = aiQ(buildAIGroupQuestion('cat', from, to));
+
+      const [flatData, trendData, branchData, deptData, catData] =
+        await Promise.all([flatPromise, trendPromise, branchPromise, deptPromise, catPromise]);
+
       setRows(flatData);
+      setTrendAiRows(trendData);
       setBranchAiRows(branchData);
       setDeptAiRows(deptData);
       setCatAiRows(catData);
@@ -1990,15 +2015,18 @@ function SalesPeriodPanel({ auth }) {
     return aggregateBy(rows, col, valueCol).slice(0, 30).map(r => ({ label: r.label, [valueCol]: r.value }));
   }, [branchAiRows, rows, valueCol]);
 
-  /* Trend chart rows */
+  /* Trend chart rows — built from AI time-series query result */
   const trendChartRows = useMemo(() => {
-    if (!rows?.length || !valueCol || !dateCol) return [];
-    const useMonths = (period === 'qtd' || period === 'ytd' || period === '6m');
-    const agg = useMonths
-      ? aggregateByMonth(rows, dateCol, valueCol)
-      : aggregateByDate(rows, dateCol, valueCol);
-    return agg.map(r => ({ label: r.label, [valueCol]: r.value }));
-  }, [rows, valueCol, dateCol, period]);
+    if (!trendAiRows?.length) return [];
+    // Find the label col (date/month string) and value col (sales amount)
+    const keys = Object.keys(trendAiRows[0]);
+    const labelCol = keys.find(k => /date|month|day|saledate|salemonth/i.test(k)) || keys[0];
+    const valCol   = pickAIValueCol(trendAiRows);
+    if (!labelCol || !valCol) return [];
+    return trendAiRows
+      .filter(r => r[labelCol] != null && parseFloat(r[valCol]) > 0)
+      .map(r => ({ label: String(r[labelCol]), SaleNetAmount: parseFloat(r[valCol]) || 0 }));
+  }, [trendAiRows]);
 
   /* Build AI chart rows for dept */
   const deptChartRows = useMemo(() => {
@@ -2123,7 +2151,7 @@ function SalesPeriodPanel({ auth }) {
         </div>
       )}
 
-      {!loading && rows !== null && !hasAnyData && (
+      {!loading && (branchAiRows !== null || trendAiRows !== null) && !hasAnyData && (
         <p className="text-sm py-4 text-center" style={{color:'var(--text-muted)'}}>
           No sales data found for {periodLabel} ({from} → {to})
         </p>
@@ -3874,127 +3902,4 @@ function Dashboard({ auth, onLogout }) {
               </div>
             ) : (
               <button onClick={() => { clearAuth(); onLogout(); }} className="w-full text-lg transition-colors"
-                style={{color:'rgba(255,255,255,0.4)'}}
-                onMouseEnter={e => e.target.style.color='#fca5a5'}
-                onMouseLeave={e => e.target.style.color='rgba(255,255,255,0.4)'}
-                title="Logout">→</button>
-            )}
-          </div>
-        </aside>
-      )}
-
-      {/* ── Main Content ── */}
-      <main ref={contentRef} className="flex-1 overflow-y-auto flex flex-col min-w-0">
-        {/* Top bar */}
-        <header className="app-header h-14 flex items-center gap-3 sticky top-0 z-20 flex-shrink-0 backdrop-blur"
-          style={{paddingLeft:'max(16px, env(safe-area-inset-left, 0px))',paddingRight:'max(16px, env(safe-area-inset-right, 0px))'}}>
-
-          {/* Hamburger */}
-          <button onClick={() => mobile ? setDrawer(true) : setSidebar(s => !s)}
-            className="text-slate-400 hover:text-slate-700 transition-colors p-2 rounded-lg hover:bg-slate-100 flex-shrink-0">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-              <rect y="2" width="16" height="1.5" rx="0.75"/>
-              <rect y="7.25" width="16" height="1.5" rx="0.75"/>
-              <rect y="12.5" width="16" height="1.5" rx="0.75"/>
-            </svg>
-          </button>
-
-          {/* Title */}
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-base flex-shrink-0">{currentNav?.icon}</span>
-            <span className="font-semibold text-slate-700 text-sm truncate">{currentNav?.label}</span>
-          </div>
-
-          {/* First-run banner — hidden on mobile (too cramped) */}
-          {auth.firstRun && !showChangePwd && !mobile && (
-            <div className="hidden sm:flex ml-2 items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-700 fade-in flex-shrink-0">
-              <span>⚠ Set a permanent password</span>
-              <button onClick={() => setChangePwd(true)} className="font-semibold hover:underline">Now</button>
-            </div>
-          )}
-
-          <div className="ml-auto flex items-center gap-2 flex-shrink-0">
-            {/* Online dot — hide on mobile */}
-            {!mobile && (
-              <div className="flex items-center gap-1.5 text-xs" style={{color:'var(--text-muted)'}}>
-                <div className="w-2 h-2 rounded-full" style={{background:'var(--accent-good)'}}/>
-                <span>Connected</span>
-              </div>
-            )}
-            <ThemeToggle theme={theme} onToggle={toggleTheme} />
-            {/* Mobile: avatar opens drawer */}
-            {mobile && (
-              <button onClick={() => setDrawer(true)}
-                className="w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs text-white flex-shrink-0"
-                style={{background:'linear-gradient(135deg,#6366f1,#8b5cf6)'}}>
-                {avatarLetter}
-              </button>
-            )}
-          </div>
-        </header>
-
-        {/* Panel content */}
-        <div className={`flex-1 max-w-5xl w-full mx-auto panel-shell ${mobile ? 'p-4 pb-24' : 'p-6'}`}>
-          <div key={section} className="section-enter">
-            {section === "home" && <HomePanel auth={auth} onNavigate={navigate} />}
-            {section === "ai" && <AIQueryPanel auth={auth} initialContext={aiContext} />}
-            {section === "data" && <DataPanel auth={auth} />}
-            {section === "explorer" && <ExplorerPanel auth={auth} onAskAI={handleAskAI} />}
-            {section === "schedule" && <SchedulePanel auth={auth} />}
-            {section === "admin" && auth.features?.includes("admin") && <AdminPanel auth={auth} />}
-            {section === "settings" && <SettingsPanel auth={auth} />}
-          </div>
-        </div>
-      </main>
-
-      {/* ── Mobile Bottom Navigation ── */}
-      {mobile && (
-        <nav className="sidebar-shell fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around pb-safe"
-          style={{borderTop:'1px solid rgba(255,255,255,0.06)',minHeight:62,boxShadow:'0 -8px 32px rgba(0,0,0,0.45)'}}>
-          {visibleNav.slice(0, 5).map(n => (
-            <button key={n.key} onClick={() => navigate(n.key)}
-              className="flex flex-col items-center gap-0.5 py-2 px-1 flex-1 transition-all soft-pop"
-              style={{color: section === n.key ? '#c4b5fd' : 'rgba(255,255,255,0.32)'}}>
-              <span className="text-xl leading-none" style={{filter: section === n.key ? 'drop-shadow(0 0 6px rgba(167,139,250,0.6))' : 'none'}}>{n.icon}</span>
-              <span className="text-[10px] font-semibold leading-tight mt-0.5">{n.label.length > 7 ? n.label.slice(0,7) : n.label}</span>
-              {section === n.key && (
-                <div className="rounded-full mt-0.5" style={{width:20,height:3,background:'linear-gradient(90deg,#8b5cf6,#6366f1)',boxShadow:'0 0 8px rgba(139,92,246,0.6)'}}/>
-              )}
-            </button>
-          ))}
-        </nav>
-      )}
-
-      {showChangePwd && <ChangePasswordModal auth={auth} onClose={() => { setChangePwd(false); clearAuth(); onLogout(); }} />}
-    </div>
-  );
-}
-
-/* ═══════════════════════════════════════════════
-   APP ROOT
-═══════════════════════════════════════════════ */
-function App() {
-  const [auth, setAuth] = useState(() => loadAuth());
-  /* Hydrate theme even when only the LoginPage is rendered. */
-  const [theme, toggleTheme] = useTheme();
-
-  function handleLogin(session) { setAuth(session); }
-  function handleLogout() { setAuth(null); }
-
-  if (!auth) {
-    return (
-      <div style={{position:'relative'}}>
-        <div style={{position:'fixed', top:14, right:18, zIndex:60}}>
-          <ThemeToggle theme={theme} onToggle={toggleTheme} />
-        </div>
-        <LoginPage onLogin={handleLogin} />
-      </div>
-    );
-  }
-  return <Dashboard auth={auth} onLogout={handleLogout} />;
-}
-
-ReactDOM.render(<App />, document.getElementById("root"));
-</script>
-</body>
-</html>
+                style={{color:
