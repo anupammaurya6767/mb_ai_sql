@@ -206,6 +206,12 @@
     --bg-zebra:      #fafbfc;
     --bg-table-head: linear-gradient(180deg,#f8fafc 0%, #f1f5f9 100%);
 
+    /* Short aliases for FIX 5 */
+    --bg:            #f8fafc;
+    --surface:       #ffffff;
+    --surface2:      #f1f5f9;
+    --brand-light:   #e0e7ff;
+
     --border-soft:   #eef0f4;
     --border:        #e2e8f0;
     --border-strong: #cbd5e1;
@@ -255,6 +261,12 @@
     --bg-input:      #131a2a;
     --bg-zebra:      #131a2a;
     --bg-table-head: linear-gradient(180deg,#172033 0%, #131a2a 100%);
+
+    /* Short aliases for FIX 5 */
+    --bg:            #0f172a;
+    --surface:       #1e293b;
+    --surface2:      #334155;
+    --brand-light:   #312e81;
 
     --border-soft:   #1e2a44;
     --border:        #243049;
@@ -1736,13 +1748,13 @@ function pickAIValueCol(rows) {
 }
 
 function SalesPeriodPanel({ auth }) {
-  const [period,    setPeriod]    = useState('mtd');
-  const [groupBy,   setGroupBy]   = useState('branch');
-  const [loading,   setLoading]   = useState(false);
-  const [rows,      setRows]      = useState(null);   // flat dataset rows (branch / date)
-  const [aiRows,    setAiRows]    = useState(null);   // AI query rows (cat / dept)
-  const [error,     setError]     = useState('');
-  const [config,    setConfig]    = useState(null);
+  const [period,      setPeriod]      = useState('mtd');
+  const [loading,     setLoading]     = useState(false);
+  const [rows,        setRows]        = useState(null);     // flat dataset rows
+  const [deptAiRows,  setDeptAiRows]  = useState(null);    // AI dept rows
+  const [catAiRows,   setCatAiRows]   = useState(null);    // AI cat rows
+  const [error,       setError]       = useState('');
+  const [config,      setConfig]      = useState(null);
 
   /* Detect which dataset is sales */
   useEffect(() => {
@@ -1774,104 +1786,60 @@ function SalesPeriodPanel({ auth }) {
     return keys.find(k => /invoicedt|date|dt|day|created/i.test(k)) || null;
   }, [rows]);
 
-  /* ── Loaders ── */
-  async function loadDataset(p) {
+  /* ── Load ALL data: flat dataset + dept AI + cat AI ── */
+  async function loadAll(p) {
     if (!salesDataset) return;
-    setLoading(true); setError(''); setRows(null); setAiRows(null);
-    const { from, to } = getPeriodRange(p || period);
-    const params = new URLSearchParams({ limit: '5000', from, to });
+    const activePeriod = p || period;
+    setLoading(true); setError(''); setRows(null); setDeptAiRows(null); setCatAiRows(null);
+    const { from, to } = getPeriodRange(activePeriod);
     try {
-      const data = await apiFetch(
+      // Load flat dataset
+      const params = new URLSearchParams({ limit: '5000', from, to });
+      const flatPromise = apiFetch(
         `/api/dataset/${encodeURIComponent(salesDataset.key)}?${params}`,
         { token: auth.token }
-      );
-      setRows(Array.isArray(data) ? data : []);
-    } catch(e) { setError(e.message); }
-    finally { setLoading(false); }
-  }
+      ).then(d => Array.isArray(d) ? d : []).catch(() => []);
 
-  async function loadAI(p, g) {
-    setLoading(true); setError(''); setRows(null); setAiRows(null);
-    const { from, to } = getPeriodRange(p || period);
-    const question = buildAIGroupQuestion(g, from, to);
-    try {
-      const resp = await apiFetch('/api/query/adaptive', {
+      // Load dept AI query
+      const deptQ = buildAIGroupQuestion('dept', from, to);
+      const deptPromise = apiFetch('/api/query/adaptive', {
         method: 'POST',
-        body: { question, tableHint: 'dbo.VwAISalesData' },
+        body: { question: deptQ, tableHint: 'dbo.VwAISalesData' },
         token: auth.token,
-      });
-      const data = Array.isArray(resp?.data) ? resp.data
-                 : Array.isArray(resp)        ? resp
-                 : [];
-      setAiRows(data);
+      }).then(resp => Array.isArray(resp?.data) ? resp.data : Array.isArray(resp) ? resp : [])
+        .catch(() => []);
+
+      // Load cat AI query
+      const catQ = buildAIGroupQuestion('cat', from, to);
+      const catPromise = apiFetch('/api/query/adaptive', {
+        method: 'POST',
+        body: { question: catQ, tableHint: 'dbo.VwAISalesData' },
+        token: auth.token,
+      }).then(resp => Array.isArray(resp?.data) ? resp.data : Array.isArray(resp) ? resp : [])
+        .catch(() => []);
+
+      const [flatData, deptData, catData] = await Promise.all([flatPromise, deptPromise, catPromise]);
+      setRows(flatData);
+      setDeptAiRows(deptData);
+      setCatAiRows(catData);
     } catch(e) { setError(e.message); }
     finally { setLoading(false); }
   }
 
-  function load(p, g) {
-    const grp = g !== undefined ? g : groupBy;
-    if (AI_GROUPBY_KEYS.includes(grp)) {
-      loadAI(p, grp);
-    } else {
-      loadDataset(p);
-    }
-  }
+  useEffect(() => { if (salesDataset) loadAll(period); }, [salesDataset]);
 
-  useEffect(() => { if (salesDataset) load(period, groupBy); }, [salesDataset]);
+  function handlePeriod(p) { setPeriod(p); loadAll(p); }
 
-  function handlePeriod(p) { setPeriod(p); load(p, groupBy); }
-  function handleGroup(g)  { setGroupBy(g); load(period, g); }
-
-  /* ── Chart rows ── */
-  const { chartRows, chartValueCol } = useMemo(() => {
-    /* AI-backed groupings (cat / dept) */
-    if (AI_GROUPBY_KEYS.includes(groupBy)) {
-      if (!aiRows?.length) return { chartRows: [], chartValueCol: null };
-      const labelCol = pickAILabelCol(aiRows, groupBy);
-      const valCol   = pickAIValueCol(aiRows);
-      const mapped = aiRows
-        .map(r => ({ label: String(r[labelCol] ?? ''), _v: parseFloat(r[valCol]) || 0 }))
-        .filter(r => r.label && !isJunkGroupKey(r.label) && r._v > 0)
-        .sort((a, b) => b._v - a._v)
-        .slice(0, 20)
-        .map(r => ({ label: r.label, SaleNetAmount: r._v }));
-      return { chartRows: mapped, chartValueCol: 'SaleNetAmount' };
-    }
-    /* Flat-dataset groupings (branch / date) */
-    if (!rows?.length || !valueCol) return { chartRows: [], chartValueCol: valueCol };
-    const g = GROUP_OPTIONS.find(o => o.key === groupBy);
-    if (groupBy === 'date') {
-      const agg = aggregateByDate(rows, dateCol, valueCol);
-      return {
-        chartRows: agg.map(r => ({ label: r.label, [valueCol]: r.value })),
-        chartValueCol: valueCol,
-      };
-    }
-    const resolvedCol = resolveGroupCol(rows, g);
-    if (!resolvedCol) return { chartRows: [], chartValueCol: valueCol };
-    const agg = aggregateBy(rows, resolvedCol, valueCol);
-    return {
-      chartRows: agg.slice(0, 20).map(r => ({ label: r.label, [valueCol]: r.value })),
-      chartValueCol: valueCol,
-    };
-  }, [rows, aiRows, groupBy, valueCol, dateCol]);
-
-  /* Total — use aiRows for cat/dept, rows for branch/date */
+  /* Total from flat rows */
   const total = useMemo(() => {
-    if (AI_GROUPBY_KEYS.includes(groupBy)) {
-      return chartRows.reduce((s, r) => s + (r.SaleNetAmount || 0), 0);
-    }
     if (!rows?.length || !valueCol) return 0;
     return rows.reduce((s, r) => s + (parseFloat(r[valueCol]) || 0), 0);
-  }, [rows, aiRows, chartRows, groupBy, valueCol]);
-
-  const txCount = AI_GROUPBY_KEYS.includes(groupBy)
-    ? (aiRows ? aiRows.length + ' groups' : '')
-    : (rows ? rows.length.toLocaleString() + ' transactions' : '');
+  }, [rows, valueCol]);
 
   const periodLabel = PERIODS.find(p => p.key === period)?.label || period;
   const { from, to } = getPeriodRange(period);
-  const displayValueCol = chartValueCol || 'SaleNetAmount';
+  const txCount = rows ? rows.length.toLocaleString() + ' transactions' : '';
+  const displayValueCol = valueCol || 'SaleNetAmount';
 
   /* Pill style helper */
   const pill = (active) => ({
@@ -1882,9 +1850,52 @@ function SalesPeriodPanel({ auth }) {
     boxShadow: active ? '0 2px 8px rgba(99,102,241,.3)' : 'none',
   });
 
-  const isAIGroup = AI_GROUPBY_KEYS.includes(groupBy);
-  const hasData   = chartRows.length > 0;
-  const noData    = !loading && (isAIGroup ? aiRows !== null : rows !== null) && !hasData;
+  /* Build chart rows from flat data for branch */
+  const branchChartRows = useMemo(() => {
+    if (!rows?.length || !valueCol) return [];
+    const branchOpt = GROUP_OPTIONS.find(o => o.key === 'branch');
+    const col = resolveGroupCol(rows, branchOpt);
+    if (!col) return [];
+    return aggregateBy(rows, col, valueCol).slice(0, 20).map(r => ({ label: r.label, [valueCol]: r.value }));
+  }, [rows, valueCol]);
+
+  /* Trend chart rows */
+  const trendChartRows = useMemo(() => {
+    if (!rows?.length || !valueCol || !dateCol) return [];
+    const useMonths = (period === 'qtd' || period === 'ytd' || period === '6m');
+    const agg = useMonths
+      ? aggregateByMonth(rows, dateCol, valueCol)
+      : aggregateByDate(rows, dateCol, valueCol);
+    return agg.map(r => ({ label: r.label, [valueCol]: r.value }));
+  }, [rows, valueCol, dateCol, period]);
+
+  /* Build AI chart rows for dept */
+  const deptChartRows = useMemo(() => {
+    if (!deptAiRows?.length) return [];
+    const labelCol = pickAILabelCol(deptAiRows, 'dept');
+    const valCol   = pickAIValueCol(deptAiRows);
+    return deptAiRows
+      .map(r => ({ label: String(r[labelCol] ?? ''), _v: parseFloat(r[valCol]) || 0 }))
+      .filter(r => r.label && !isJunkGroupKey(r.label) && r._v > 0)
+      .sort((a, b) => b._v - a._v)
+      .slice(0, 20)
+      .map(r => ({ label: r.label, SaleNetAmount: r._v }));
+  }, [deptAiRows]);
+
+  /* Build AI chart rows for cat */
+  const catChartRows = useMemo(() => {
+    if (!catAiRows?.length) return [];
+    const labelCol = pickAILabelCol(catAiRows, 'cat');
+    const valCol   = pickAIValueCol(catAiRows);
+    return catAiRows
+      .map(r => ({ label: String(r[labelCol] ?? ''), _v: parseFloat(r[valCol]) || 0 }))
+      .filter(r => r.label && !isJunkGroupKey(r.label) && r._v > 0)
+      .sort((a, b) => b._v - a._v)
+      .slice(0, 20)
+      .map(r => ({ label: r.label, SaleNetAmount: r._v }));
+  }, [catAiRows]);
+
+  const hasAnyData = branchChartRows.length > 0 || deptChartRows.length > 0 || catChartRows.length > 0 || trendChartRows.length > 0;
 
   return (
     <div className="card p-5 space-y-4 fade-in">
@@ -1894,7 +1905,7 @@ function SalesPeriodPanel({ auth }) {
           <h3 className="font-bold text-base" style={{color:'var(--text-strong)'}}>📈 Sales Analytics</h3>
           <p className="text-xs mt-0.5" style={{color:'var(--text-muted)'}}>
             {from} → {to}{txCount ? ` · ${txCount}` : ''}
-            {isAIGroup && <span style={{color:'var(--brand)', marginLeft:6, fontWeight:600}}>✨ AI</span>}
+            <span style={{color:'var(--brand)', marginLeft:6, fontWeight:600}}>✨ AI</span>
           </p>
         </div>
         {total > 0 && (
@@ -1916,45 +1927,81 @@ function SalesPeriodPanel({ auth }) {
         ))}
       </div>
 
-      {/* Group-by tabs */}
-      <div style={{display:'flex', gap:6, flexWrap:'wrap', alignItems:'center'}}>
-        <span className="text-xs font-semibold" style={{color:'var(--text-muted)'}}>Group by:</span>
-        {GROUP_OPTIONS.map(({ key, label }) => (
-          <button key={key}
-            style={{...pill(groupBy === key), padding:'4px 11px', fontSize:11,
-              ...(AI_GROUPBY_KEYS.includes(key) && groupBy !== key
-                ? { border:'1px dashed var(--brand,#2563eb)' } : {})}}
-            onClick={() => handleGroup(key)}
-            title={AI_GROUPBY_KEYS.includes(key) ? 'Uses AI query (JOIN)' : ''}>
-            {label}{AI_GROUPBY_KEYS.includes(key) ? ' ✨' : ''}
-          </button>
-        ))}
-      </div>
-
       {error && <Alert type="error" msg={error} onClose={() => setError('')} />}
 
       {loading && (
         <div className="flex items-center gap-2 py-4" style={{color:'var(--text-muted)'}}>
           <Spinner size={16}/>
-          <span className="text-sm">
-            {isAIGroup ? `Running AI query for ${GROUP_OPTIONS.find(o=>o.key===groupBy)?.label}…` : `Loading ${periodLabel} data…`}
-          </span>
+          <span className="text-sm">Loading {periodLabel} analytics (branch + dept ✨ + category ✨)…</span>
         </div>
       )}
 
-      {!loading && hasData && (
-        <BarChart
-          rows={chartRows}
-          labelCol="label"
-          valueCols={[displayValueCol]}
-          title={`${periodLabel} Sales by ${GROUP_OPTIONS.find(o=>o.key===groupBy)?.label || groupBy}`}
-          forceVertical={groupBy !== 'branch' || chartRows.length <= 10}
-        />
+      {!loading && hasAnyData && (
+        <div className="space-y-5">
+          {/* Trend chart — show for non-Today periods */}
+          {period !== 'today' && trendChartRows.length > 0 && (
+            <div className="chart-wrapper">
+              <p className="text-xs font-bold mb-3 uppercase tracking-wider" style={{color:'var(--text-muted)'}}>
+                {period === 'mtd' ? 'Date-wise Trend' : 'Month-wise Trend'}
+              </p>
+              <BarChart
+                rows={trendChartRows}
+                labelCol="label"
+                valueCols={[displayValueCol]}
+                title={period === 'mtd' ? `${periodLabel} — Daily Sales` : `${periodLabel} — Monthly Sales`}
+                forceVertical={true}
+              />
+            </div>
+          )}
+
+          {/* Branch chart */}
+          {branchChartRows.length > 0 && (
+            <div className="chart-wrapper">
+              <p className="text-xs font-bold mb-3 uppercase tracking-wider" style={{color:'var(--text-muted)'}}>Sales by Branch</p>
+              <BarChart
+                rows={branchChartRows}
+                labelCol="label"
+                valueCols={[displayValueCol]}
+                title={`${periodLabel} — Branch Sales`}
+              />
+            </div>
+          )}
+
+          {/* Department chart (AI) */}
+          {deptChartRows.length > 0 && (
+            <div className="chart-wrapper">
+              <p className="text-xs font-bold mb-1 uppercase tracking-wider" style={{color:'var(--text-muted)'}}>
+                Sales by Department <span style={{color:'var(--brand)',fontWeight:700,fontSize:10}}>✨ AI</span>
+              </p>
+              <BarChart
+                rows={deptChartRows}
+                labelCol="label"
+                valueCols={['SaleNetAmount']}
+                title={`${periodLabel} — Department Sales`}
+              />
+            </div>
+          )}
+
+          {/* Category chart (AI) */}
+          {catChartRows.length > 0 && (
+            <div className="chart-wrapper">
+              <p className="text-xs font-bold mb-1 uppercase tracking-wider" style={{color:'var(--text-muted)'}}>
+                Sales by Category <span style={{color:'var(--brand)',fontWeight:700,fontSize:10}}>✨ AI</span>
+              </p>
+              <BarChart
+                rows={catChartRows}
+                labelCol="label"
+                valueCols={['SaleNetAmount']}
+                title={`${periodLabel} — Category Sales`}
+              />
+            </div>
+          )}
+        </div>
       )}
 
-      {noData && (
+      {!loading && rows !== null && !hasAnyData && (
         <p className="text-sm py-4 text-center" style={{color:'var(--text-muted)'}}>
-          No {GROUP_OPTIONS.find(o=>o.key===groupBy)?.label} data found for {periodLabel} ({from} → {to})
+          No sales data found for {periodLabel} ({from} → {to})
         </p>
       )}
     </div>
@@ -2436,8 +2483,7 @@ function AIQueryPanel({ auth, initialContext }) {
   const [history, setHistory]         = useState(() => { try { return JSON.parse(localStorage.getItem("erp_ai_history") || "[]"); } catch { return []; } });
   const [queryFromDate, setQueryFromDate] = useState("");
   const [queryToDate, setQueryToDate] = useState("");
-  /* Sales dashboard (intent) UI — separate from result payload so tab switching always re-renders one chart */
-  const [sdTab, setSdTab]     = useState("branch");
+  /* Sales dashboard (intent) UI */
   const [sdDrill, setSdDrill] = useState({});
   const [sdBarAxis, setSdBarAxis] = useState("auto");
 
@@ -2482,11 +2528,29 @@ function AIQueryPanel({ auth, initialContext }) {
           : (explicitRange || getPeriodRange(salesIntent === "custom" ? "today" : salesIntent));
 
         const params = new URLSearchParams({ limit: '5000', from: range.from, to: range.to });
-        const rows = await apiFetch(
+        const flatPromise = apiFetch(
           `/api/dataset/${encodeURIComponent(salesDataset.key)}?${params}`,
           { token: auth.token }
-        );
-        const dataRows = Array.isArray(rows) ? rows : [];
+        ).then(d => Array.isArray(d) ? d : []).catch(() => []);
+
+        const deptQ = buildAIGroupQuestion('dept', range.from, range.to);
+        const deptPromise = apiFetch('/api/query/adaptive', {
+          method: 'POST',
+          body: { question: deptQ, tableHint: 'dbo.VwAISalesData' },
+          token: auth.token,
+        }).then(resp => Array.isArray(resp?.data) ? resp.data : Array.isArray(resp) ? resp : [])
+          .catch(() => []);
+
+        const catQ = buildAIGroupQuestion('cat', range.from, range.to);
+        const catPromise = apiFetch('/api/query/adaptive', {
+          method: 'POST',
+          body: { question: catQ, tableHint: 'dbo.VwAISalesData' },
+          token: auth.token,
+        }).then(resp => Array.isArray(resp?.data) ? resp.data : Array.isArray(resp) ? resp : [])
+          .catch(() => []);
+
+        const [dataRows, deptAiRows, catAiRows] = await Promise.all([flatPromise, deptPromise, catPromise]);
+
         const keys = dataRows.length ? Object.keys(dataRows[0]) : [];
         const preferred = ['SaleNetAmount','NetAmount','Amount','SalesAmount','Revenue','Total','Value'];
         const valueCol = preferred.find(p => keys.some(k => k.toLowerCase() === p.toLowerCase()))
@@ -2495,7 +2559,6 @@ function AIQueryPanel({ auth, initialContext }) {
           || null;
         const dateCol = keys.find(k => /invoicedt|date|dt|day|created/i.test(k)) || null;
 
-        setSdTab(salesIntent === "today" ? "branch" : "time");
         setSdDrill({});
         setSdBarAxis("auto");
         setResult({
@@ -2509,8 +2572,10 @@ function AIQueryPanel({ auth, initialContext }) {
             to: range.to,
             valueCol,
             dateCol,
+            deptAiRows,
+            catAiRows,
           },
-          summary: `Showing ${salesIntent.toUpperCase()} sales with BranchAlias, DepartmentShortName, and CategoryShortName views.`,
+          summary: `Showing ${salesIntent.toUpperCase()} sales — Branch, Department ✨, Category ✨ charts below.`,
           sql: null,
         });
         addHistory(q);
@@ -2609,24 +2674,14 @@ function AIQueryPanel({ auth, initialContext }) {
           {result.salesDashboard && (() => {
             const dash = result.salesDashboard;
             const allRows = Array.isArray(result.data) ? result.data : [];
-            const { valueCol, dateCol, period } = dash;
-            if (!valueCol || !allRows.length) return null;
+            const { valueCol, dateCol, period, deptAiRows: dashDeptRows, catAiRows: dashCatRows } = dash;
 
             const drill = sdDrill;
             const barAxis = sdBarAxis;
-            const activeView = sdTab;
             const drillRows = allRows.filter(r => {
               return Object.entries(drill).every(([k, v]) => String(r[k] ?? '') === String(v));
             });
             const sourceRows = drillRows.length ? drillRows : allRows;
-
-            const mkRows = (col) => aggregateBy(sourceRows, col, valueCol).slice(0, 20).map(r => ({ label: r.label, [valueCol]: r.value }));
-            const branchRows = mkRows("BranchAlias");
-            const deptRows = mkRows("DepartmentShortName");
-            const catRows = mkRows("CategoryShortName");
-            const dateRows = period === "mtd" || period === "today" || period === "custom"
-              ? aggregateByDate(sourceRows, dateCol, valueCol).map(r => ({ label: r.label, [valueCol]: r.value }))
-              : aggregateByMonth(sourceRows, dateCol, valueCol).map(r => ({ label: r.label, [valueCol]: r.value }));
 
             const pillStyle = (on) => ({
               fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 999, border: 'none',
@@ -2645,46 +2700,139 @@ function AIQueryPanel({ auth, initialContext }) {
               });
             };
 
+            // Branch chart rows — use resolveGroupCol fallback
+            const branchOpt = GROUP_OPTIONS.find(g => g.key === 'branch');
+            const branchCol = valueCol ? resolveGroupCol(sourceRows, branchOpt) : null;
+            const branchRows = (branchCol && valueCol)
+              ? aggregateBy(sourceRows, branchCol, valueCol).slice(0, 20).map(r => ({ label: r.label, [valueCol]: r.value }))
+              : [];
+
+            // Trend rows
+            const dateRows = (valueCol && dateCol && period !== "today")
+              ? (period === "mtd" || period === "custom"
+                  ? aggregateByDate(sourceRows, dateCol, valueCol).map(r => ({ label: r.label, [valueCol]: r.value }))
+                  : aggregateByMonth(sourceRows, dateCol, valueCol).map(r => ({ label: r.label, [valueCol]: r.value })))
+              : [];
+
+            // Dept AI rows
+            const deptChartRows = (() => {
+              if (!dashDeptRows?.length) return [];
+              const labelCol = pickAILabelCol(dashDeptRows, 'dept');
+              const valCol   = pickAIValueCol(dashDeptRows);
+              return dashDeptRows
+                .map(r => ({ label: String(r[labelCol] ?? ''), _v: parseFloat(r[valCol]) || 0 }))
+                .filter(r => r.label && !isJunkGroupKey(r.label) && r._v > 0)
+                .sort((a, b) => b._v - a._v).slice(0, 20)
+                .map(r => ({ label: r.label, SaleNetAmount: r._v }));
+            })();
+
+            // Cat AI rows
+            const catChartRows = (() => {
+              if (!dashCatRows?.length) return [];
+              const labelCol = pickAILabelCol(dashCatRows, 'cat');
+              const valCol   = pickAIValueCol(dashCatRows);
+              return dashCatRows
+                .map(r => ({ label: String(r[labelCol] ?? ''), _v: parseFloat(r[valCol]) || 0 }))
+                .filter(r => r.label && !isJunkGroupKey(r.label) && r._v > 0)
+                .sort((a, b) => b._v - a._v).slice(0, 20)
+                .map(r => ({ label: r.label, SaleNetAmount: r._v }));
+            })();
+
+            const noFlatData = !valueCol || allRows.length === 0;
+            const hasAny = branchRows.length > 0 || deptChartRows.length > 0 || catChartRows.length > 0 || dateRows.length > 0;
+
+            if (!hasAny && noFlatData) return (
+              <div className="card p-4" style={{ borderLeft:'4px solid #2563eb' }}>
+                <p className="text-sm font-bold mb-1" style={{color:'var(--text-strong)'}}>Sales Dashboard View ({dash.from} → {dash.to})</p>
+                <p className="text-sm py-3 text-center" style={{color:'var(--text-muted)'}}>No sales data for this period ({dash.from} → {dash.to})</p>
+              </div>
+            );
+
             return (
               <div className="card p-4 space-y-4" style={{ borderLeft:'4px solid #2563eb' }}>
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <p className="text-sm font-bold text-slate-700">Sales Dashboard View ({dash.from} → {dash.to})</p>
+                  <p className="text-sm font-bold" style={{color:'var(--text-strong)'}}>Sales Dashboard View ({dash.from} → {dash.to})</p>
                   <div className="flex items-center gap-2 flex-wrap">
                     <button style={pillStyle(barAxis === "auto")} onClick={() => setSdBarAxis("auto")}>Axis: Auto</button>
-                    <button style={pillStyle(barAxis === "vertical")} onClick={() => setSdBarAxis("vertical")}>Axis: Cat on X</button>
-                    <button style={pillStyle(barAxis === "horizontal")} onClick={() => setSdBarAxis("horizontal")}>Axis: Cat on Y</button>
-                    <button style={pillStyle(!!drill.BranchAlias)} onClick={() => {
-                      setSdDrill((d) => { const next = { ...d }; delete next.BranchAlias; return next; });
-                    }}>BranchAlias: {drill.BranchAlias || "All"}</button>
-                    <button style={pillStyle(!!drill.DepartmentShortName)} onClick={() => {
-                      setSdDrill((d) => { const next = { ...d }; delete next.DepartmentShortName; return next; });
-                    }}>DepartmentShortName: {drill.DepartmentShortName || "All"}</button>
-                    <button style={pillStyle(!!drill.CategoryShortName)} onClick={() => {
-                      setSdDrill((d) => { const next = { ...d }; delete next.CategoryShortName; return next; });
-                    }}>CategoryShortName: {drill.CategoryShortName || "All"}</button>
+                    <button style={pillStyle(barAxis === "vertical")} onClick={() => setSdBarAxis("vertical")}>Cat on X</button>
+                    <button style={pillStyle(barAxis === "horizontal")} onClick={() => setSdBarAxis("horizontal")}>Cat on Y</button>
+                    {Object.keys(drill).length > 0 && (
+                      <button style={pillStyle(true)} onClick={() => setSdDrill({})}>Clear filters ✕</button>
+                    )}
                   </div>
                 </div>
 
-                <div style={{display:'flex', gap:6, flexWrap:'wrap', alignItems:'center'}}>
-                  {period !== "today" && <button type="button" style={pillStyle(activeView === "time")} onClick={() => setSdTab("time")}>{period === "mtd" || period === "custom" ? "Date-wise" : "Month-wise"}</button>}
-                  <button type="button" style={pillStyle(activeView === "branch")} onClick={() => setSdTab("branch")}>Branch</button>
-                  <button type="button" style={pillStyle(activeView === "dept")} onClick={() => setSdTab("dept")}>Department</button>
-                  <button type="button" style={pillStyle(activeView === "cat")} onClick={() => setSdTab("cat")}>Category</button>
-                </div>
-
-                {dateRows.length > 0 && period !== "today" && activeView === "time" && (
-                  <BarChart
-                    rows={dateRows}
-                    labelCol="label"
-                    valueCols={[valueCol]}
-                    title={period === "mtd" || period === "custom" ? "Date-wise Sales" : "Month-wise Sales"}
-                    forceVertical={true}
-                    barOrientation={barAxis}
-                  />
+                {/* Trend chart — non-Today periods */}
+                {dateRows.length > 0 && (
+                  <div>
+                    <p className="text-xs font-semibold mb-2 uppercase tracking-wider" style={{color:'var(--text-muted)'}}>
+                      {period === "mtd" || period === "custom" ? "Date-wise Trend" : "Month-wise Trend"}
+                    </p>
+                    <BarChart
+                      rows={dateRows}
+                      labelCol="label"
+                      valueCols={[valueCol]}
+                      title={period === "mtd" || period === "custom" ? "Date-wise Sales" : "Month-wise Sales"}
+                      forceVertical={true}
+                      barOrientation={barAxis}
+                    />
+                  </div>
                 )}
-                {activeView === "branch" && <BarChart rows={branchRows} labelCol="label" valueCols={[valueCol]} title="BranchAlias-wise Sales" onPointClick={clickFilter("BranchAlias")} barOrientation={barAxis} />}
-                {activeView === "dept" && <BarChart rows={deptRows} labelCol="label" valueCols={[valueCol]} title="DepartmentShortName-wise Sales" onPointClick={clickFilter("DepartmentShortName")} barOrientation={barAxis} />}
-                {activeView === "cat" && <BarChart rows={catRows} labelCol="label" valueCols={[valueCol]} title="CategoryShortName-wise Sales" onPointClick={clickFilter("CategoryShortName")} barOrientation={barAxis} />}
+
+                {/* Branch chart */}
+                {branchRows.length > 0 && (
+                  <div>
+                    <p className="text-xs font-semibold mb-2 uppercase tracking-wider" style={{color:'var(--text-muted)'}}>
+                      Sales by Branch {drill[branchOpt?.col] ? <span style={{color:'var(--brand)'}}>· Filter: {drill[branchOpt?.col]}</span> : ''}
+                    </p>
+                    <BarChart
+                      rows={branchRows}
+                      labelCol="label"
+                      valueCols={[valueCol]}
+                      title="Branch-wise Sales"
+                      onPointClick={clickFilter(branchCol || "BranchAlias")}
+                      barOrientation={barAxis}
+                    />
+                  </div>
+                )}
+
+                {/* Dept chart — from AI rows */}
+                {deptChartRows.length > 0 && (
+                  <div>
+                    <p className="text-xs font-semibold mb-2 uppercase tracking-wider" style={{color:'var(--text-muted)'}}>
+                      Sales by Department <span style={{color:'var(--brand)',fontWeight:700,fontSize:10}}>✨ AI</span>
+                    </p>
+                    <BarChart
+                      rows={deptChartRows}
+                      labelCol="label"
+                      valueCols={['SaleNetAmount']}
+                      title="Department-wise Sales"
+                      barOrientation={barAxis}
+                    />
+                  </div>
+                )}
+
+                {/* Category chart — from AI rows */}
+                {catChartRows.length > 0 && (
+                  <div>
+                    <p className="text-xs font-semibold mb-2 uppercase tracking-wider" style={{color:'var(--text-muted)'}}>
+                      Sales by Category <span style={{color:'var(--brand)',fontWeight:700,fontSize:10}}>✨ AI</span>
+                    </p>
+                    <BarChart
+                      rows={catChartRows}
+                      labelCol="label"
+                      valueCols={['SaleNetAmount']}
+                      title="Category-wise Sales"
+                      barOrientation={barAxis}
+                    />
+                  </div>
+                )}
+
+                {!hasAny && (
+                  <p className="text-sm py-3 text-center" style={{color:'var(--text-muted)'}}>
+                    No sales data for this period ({dash.from} → {dash.to})
+                  </p>
+                )}
               </div>
             );
           })()}
@@ -3465,8 +3613,19 @@ const NAV_ITEMS = [
   { key: "settings", label: "Settings",  icon: "⚙", feature: null       },
 ];
 
+function getInitialSection(features) {
+  try {
+    const hash = window.location.hash.replace(/^#/, '').trim();
+    if (hash) {
+      const valid = ["home","ai","data","explorer","schedule","admin","settings"];
+      if (valid.includes(hash)) return hash;
+    }
+  } catch (_) {}
+  return "home";
+}
+
 function Dashboard({ auth, onLogout }) {
-  const [section, setSection]         = useState("home");
+  const [section, setSection]         = useState(() => getInitialSection(auth.features));
   const [aiContext, setAiContext]      = useState(null);
   const [showChangePwd, setChangePwd] = useState(auth.firstRun);
   const [sidebarOpen, setSidebar]     = useState(true);
@@ -3477,6 +3636,11 @@ function Dashboard({ auth, onLogout }) {
 
   // Collapse sidebar automatically on tablet
   useEffect(() => { if (tablet) setSidebar(false); if (desktop) setSidebar(true); }, [tablet, desktop]);
+
+  // Sync hash with current section
+  useEffect(() => {
+    try { window.location.hash = section; } catch (_) {}
+  }, [section]);
 
   function handleAskAI(table, label) { setAiContext({ table, label }); setSection("ai"); }
   function navigate(key) {
@@ -3568,7 +3732,7 @@ function Dashboard({ auth, onLogout }) {
           {/* Nav */}
           <nav className="flex-1 py-2 overflow-y-auto">
             {visibleNav.map(n => (
-              <button key={n.key} onClick={() => setSection(n.key)}
+              <button key={n.key} onClick={() => navigate(n.key)}
                 className={`nav-item sidebar-item w-full flex items-center gap-3 py-2.5 text-sm font-medium
                   ${sidebarOpen ? 'px-4' : 'px-0 justify-center'}
                   ${section === n.key ? 'nav-active' : 'text-slate-400'}`}
