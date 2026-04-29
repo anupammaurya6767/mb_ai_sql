@@ -16,6 +16,9 @@ const {
   nlToSelectSql,
   adaptiveSummaryEnabled,
   summarizeAdaptiveResult,
+  classifyQueryIntent,
+  validateResultContract,
+  tagColumns,
 } = require("./ai-sql");
 const { buildSchemaDocFromDb } = require(path.join(rootDir, "ai-schema-introspect"));
 const {
@@ -784,7 +787,7 @@ async function runFilteredDatasetQuery(pool, table, datasetKey, limit, query) {
   const deptCol = sanitizeColumnName(cfg.department);
   const catCol = sanitizeColumnName(cfg.category);
 
-  const { from, to, branch, status, department, category } = parseDatasetFilters(query, dk);
+  const { from, to, branch, branches, status, department, category } = parseDatasetFilters(query, dk);
 
   if ((from && !to) || (!from && to)) {
     const e = new Error("from_and_to_must_be_used_together");
@@ -856,16 +859,21 @@ async function runFilteredDatasetQuery(pool, table, datasetKey, limit, query) {
       `CAST([${dateCol}] AS DATE) BETWEEN CAST(@from AS DATE) AND CAST(@to AS DATE)`
     );
   }
-  if (branch && branchCol) {
+  if (branches.length > 0 && branchCol) {
     const bMode = prefix ? getFilterMatchMode(prefix, "BRANCH") : "equal";
-    if (bMode === "like") {
-      request.input("branchLike", sql.NVarChar(4000), buildLikePattern(branch));
-      whereParts.push(
-        `CAST([${branchCol}] AS NVARCHAR(4000)) LIKE @branchLike ESCAPE '\\'`
-      );
-    } else {
-      request.input("branch", sql.NVarChar(4000), branch);
+    if (bMode === "like" && branches.length === 1) {
+      request.input("branchLike", sql.NVarChar(4000), buildLikePattern(branches[0]));
+      whereParts.push(`CAST([${branchCol}] AS NVARCHAR(4000)) LIKE @branchLike ESCAPE '\\'`);
+    } else if (branches.length === 1) {
+      request.input("branch", sql.NVarChar(4000), branches[0]);
       whereParts.push(`CAST([${branchCol}] AS NVARCHAR(4000)) = @branch`);
+    } else {
+      const branchPlaceholders = branches.map((b, i) => {
+        const key = `branch_${i}`;
+        request.input(key, sql.NVarChar(4000), b);
+        return `@${key}`;
+      });
+      whereParts.push(`CAST([${branchCol}] AS NVARCHAR(4000)) IN (${branchPlaceholders.join(", ")})`);
     }
   }
   if (status && statusCol) {
@@ -1794,10 +1802,59 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
     return res.status(503).json({ error: "db_unavailable", message: String(err.message) });
   }
 
+  // ── Classify intent before SQL generation ──────────────────────────────────
+  const queryIntent = classifyQueryIntent(question);
+
   // Cached schema + Explorer table hint + keyword-based purchase/vendor view columns
   let schemaContext = await ensureAiSchemaContext(pool);
   schemaContext = await augmentSchemaWithFocusedTables(pool, schemaContext, question, tableHint);
-  const guidedQuestion = `${question}${buildIntentGuidance(question)}`;
+
+  // Append intent-specific output contract guidance to the prompt
+  function buildIntentContractGuidance(intent) {
+    if (!intent || intent.type === "generic") return "";
+    const lines = ["\n\n[OUTPUT CONTRACT — follow exactly or the result will be rejected]"];
+    if (intent.type === "trend") {
+      lines.push(
+        "- This is a TREND query. Your SELECT MUST include:",
+        "  1. A date/time label column (e.g. SaleDate, SaleMonth, FORMAT(InvoiceDt,'MMM yyyy') AS SaleMonth).",
+        "  2. At least one numeric metric column (e.g. SUM(SaleNetAmount) AS TotalSales).",
+        "  3. An ORDER BY on the date column (ascending).",
+        "  Do NOT return only totals without a time axis."
+      );
+    } else if (intent.type === "ranking") {
+      lines.push(
+        "- This is a RANKING query. Your SELECT MUST include:",
+        "  1. A readable label column (product name, customer name, branch name — NOT just an ID).",
+        "  2. A numeric metric column (SUM of amount/revenue/value — NOT quantity unless asked).",
+        "  3. ORDER BY the metric DESC.",
+        "  Use TOP (N) clause. Always join master tables for readable names."
+      );
+    } else if (intent.type === "aov") {
+      lines.push(
+        "- This is an AVERAGE ORDER VALUE query. Your SELECT MUST include:",
+        "  1. A label column (branch, category, or 'Overall').",
+        "  2. An AVG column named AvgOrderValue computed as AVG(per-invoice totals).",
+        "     Pattern: SELECT label, AVG(OrderTotal) AS AvgOrderValue FROM (SELECT label, InvoiceId, SUM(SaleNetAmount) AS OrderTotal FROM ... GROUP BY label, InvoiceId) sub GROUP BY label.",
+        "  Do NOT use AVG(SaleNetAmount) directly — that averages line items, not orders."
+      );
+    } else if (intent.type === "distribution") {
+      lines.push(
+        "- This is a DISTRIBUTION/BREAKDOWN query. Your SELECT MUST include:",
+        "  1. A readable dimension label column (branch name, category, department — NOT just ID).",
+        "  2. A numeric metric column (SUM of amount/revenue).",
+        "  3. ORDER BY the metric DESC.",
+        "  Join master tables as needed for readable names."
+      );
+    } else if (intent.type === "kpi") {
+      lines.push(
+        "- This is a KPI/AGGREGATE query. Return one or more named aggregate columns.",
+        "  e.g. SELECT SUM(SaleNetAmount) AS TotalSales, COUNT(DISTINCT InvoiceNo) AS TotalInvoices FROM ..."
+      );
+    }
+    return lines.join("\n");
+  }
+
+  const guidedQuestion = `${question}${buildIntentGuidance(question)}${buildIntentContractGuidance(queryIntent)}`;
 
   let sqlText;
   try {
@@ -1997,8 +2054,49 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
   }
 
   try {
-    const { sql: finalSql, recordset, retried, originalSql } = await runWithAutoRetry(sqlText);
-    const data = rowsForJson(recordset);
+    let { sql: finalSql, recordset, retried, originalSql } = await runWithAutoRetry(sqlText);
+    let data = rowsForJson(recordset);
+
+    // ── Post-query contract validation ──────────────────────────────────────
+    let contractResult = validateResultContract(queryIntent, data);
+    let contractRetried = false;
+
+    if (!contractResult.passed && data.length > 0) {
+      // One auto-regeneration pass with the contract issues appended
+      console.warn("[adaptive] contract fail – auto-retry with contract guidance:", contractResult.issues);
+      const contractRetryQ =
+        `[CONTRACT VALIDATION FAILED]\nIssues: ${contractResult.issues.join(" | ")}\n\n` +
+        `Fix the issues above and regenerate ONE SELECT statement. ` +
+        `The output contract for intent "${queryIntent.type}" is:\n` +
+        `${queryIntent.description}\n\n` +
+        `Original question: ${guidedQuestion}`;
+      try {
+        const retrySql = await nlToSelectSql({
+          apiKey: String(apiKey).trim(),
+          model,
+          question: contractRetryQ,
+          schemaCatalog: schemaContext,
+        });
+        const retryResult = await pool.request().query(retrySql);
+        const retryData = rowsForJson(retryResult.recordset);
+        const retryContract = validateResultContract(queryIntent, retryData);
+        if (retryContract.passed || retryData.length > 0) {
+          finalSql = retrySql;
+          data = retryData;
+          contractResult = retryContract;
+          contractRetried = true;
+          console.log("[adaptive] contract retry succeeded for intent:", queryIntent.type);
+        }
+      } catch (retryErr) {
+        console.warn("[adaptive] contract retry failed:", retryErr.message);
+        // Keep original data -- contract warnings will surface to UI
+      }
+    }
+
+    // Column semantic tags
+    const colTags = tagColumns(data);
+
+    // Plain-English summary
     let summary = null;
     if (adaptiveSummaryEnabled()) {
       try {
@@ -2014,13 +2112,22 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
         console.warn("[adaptive] plain-English summary skipped:", sumErr.message);
       }
     }
+
     res.json({
       sql: finalSql,
       rowCount: data.length,
       data,
       tableHint: tableHint || null,
       summary,
-      ...(retried ? { retried: true, originalSql } : {}),
+      intentType: queryIntent.type,
+      intentDescription: queryIntent.description,
+      chartPolicy: queryIntent.chartPolicy,
+      dataSource: "full_aggregate",
+      contractPassed: contractResult.passed,
+      contractIssues: contractResult.issues,
+      contractWarnings: contractResult.warnings,
+      columnTags: colTags,
+      ...(retried || contractRetried ? { retried: true, contractRetried, originalSql } : {}),
     });
   } catch (err) {
     console.error("[adaptive] execution failed:", err);
@@ -2128,6 +2235,9 @@ server.on("error", (err) => {
       }
     } else {
       console.log("[rbac] off — set RBAC_ENABLED=1 to require X-User-Email");
+    }
+  });
+})();
     }
   });
 })();

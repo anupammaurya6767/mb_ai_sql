@@ -104,7 +104,7 @@ function filterMirrorRows(rows, datasetKey, limit, query) {
   const statusCol = sanitizeColumnName(cfg.status);
   const deptCol = sanitizeColumnName(cfg.department);
   const catCol = sanitizeColumnName(cfg.category);
-  const { from, to, branch, status, department, category } = parseDatasetFilters(query, dk);
+  const { from, to, branch, branches, status, department, category } = parseDatasetFilters(query, dk);
 
   if ((from && !to) || (!from && to)) {
     return {
@@ -201,8 +201,13 @@ function filterMirrorRows(rows, datasetKey, limit, query) {
       return ymd >= from && ymd <= to;
     });
   }
-  if (branch && branchCol) {
-    out = out.filter((row) => cellMatchesStringFilter(row[branchCol], branch, branchMode));
+  if (branches.length > 0 && branchCol) {
+    if (branchMode === "like" && branches.length === 1) {
+      out = out.filter((row) => cellMatchesStringFilter(row[branchCol], branch, branchMode));
+    } else {
+      const selected = new Set(branches.map((v) => String(v)));
+      out = out.filter((row) => selected.has(cellToCompareString(row[branchCol])));
+    }
   }
   if (status && statusCol) {
     out = out.filter((row) => cellToCompareString(row[statusCol]) === status);

@@ -8,7 +8,8 @@
     "start": "node index.js",
     "dev": "node index.js",
     "mirror-sync": "node mirror-sync.js",
-    "test:db": "node scripts/test-db-connection.js"
+    "test:db": "node scripts/test-db-connection.js",
+    "export:all-data": "node scripts/export-all-data.js"
   },
   "engines": {
     "node": ">=18"

@@ -110,12 +110,19 @@ function buildLikePattern(userValue) {
 /**
  * @param {object} query - req.query
  * @param {string} datasetKey
- * @returns {{ from: string, to: string, branch: string, status: string, department: string, category: string, fy: string }}
+ * @returns {{ from: string, to: string, branch: string, branches: string[], status: string, department: string, category: string, fy: string }}
  */
 function parseDatasetFilters(query, datasetKey) {
   let from = normalizeApiDate(query.from);
   let to = normalizeApiDate(query.to);
-  const branch = query.branch == null ? "" : String(query.branch).trim();
+  const branchRaw = query.branch;
+  const branchValues = Array.isArray(branchRaw)
+    ? branchRaw
+    : (branchRaw == null ? [] : String(branchRaw).split(","));
+  const branches = branchValues
+    .map((v) => String(v == null ? "" : v).trim())
+    .filter(Boolean);
+  const branch = branches[0] || "";
   const status = query.status == null ? "" : String(query.status).trim();
   const department = query.department == null ? "" : String(query.department).trim();
   const category = query.category == null ? "" : String(query.category).trim();
@@ -130,7 +137,7 @@ function parseDatasetFilters(query, datasetKey) {
     }
   }
 
-  return { from, to, branch, status, department, category, fy };
+  return { from, to, branch, branches, status, department, category, fy };
 }
 
 module.exports = {

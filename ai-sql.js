@@ -416,6 +416,195 @@ They are now asking a follow-up question about those results. Your job:
   return completion.choices[0]?.message?.content?.trim() || "I could not generate an analysis.";
 }
 
+
+// ================================================
+// INTENT CLASSIFIER
+// classifyQueryIntent(question) -> { type, chartPolicy, description, ... }
+// Detects: trend | ranking | distribution | kpi | aov | period_dashboard | generic
+// ================================================
+function classifyQueryIntent(question) {
+  var q = String(question || "").toLowerCase();
+  function has(re) { return re.test(q); }
+
+  // KPI / single aggregate (no grouping dimension)
+  if (
+    has(/\b(total|sum|overall|grand total|aggregate)\b/) &&
+    has(/\b(sales?|revenue|amount|purchase|invoice|transaction)\b/) &&
+    !has(/\b(by |per |each |group |branch|month|day|week|year|quarter|category|dept|department|product|vendor|customer|trend|top\s*\d|ranking)\b/)
+  ) {
+    return { type: "kpi", chartPolicy: "kpi_card",
+      description: "Single aggregate KPI -- total/sum without dimension grouping" };
+  }
+
+  // Trend / time-series
+  if (
+    has(/\b(trend|monthly|daily|weekly|yearly|annual|over time|time.?series|month.?wise|day.?wise|week.?wise|per month|per day|per week)\b/) ||
+    has(/\b(by month|by day|by week|by year|by quarter|month on month|mom|yoy)\b/)
+  ) {
+    return { type: "trend", chartPolicy: "line",
+      description: "Time-series trend -- needs date/period label + at least one metric",
+      requiredLabel: /date|month|day|week|year|period|saledate|salemonth/i, minRows: 2 };
+  }
+
+  // Ranking / top N
+  if (has(/\b(top\s*\d+|highest|best performing|most sold|most popular|largest|leading|rank by|ranking)\b/)) {
+    return { type: "ranking", chartPolicy: "bar",
+      description: "Ranking -- top N entities by a metric", minRows: 1 };
+  }
+
+  // Average Order Value
+  if (has(/\b(average order value|aov|avg order|average basket|average transaction|avg transaction)\b/)) {
+    return { type: "aov", chartPolicy: "bar",
+      description: "Average Order Value -- avg per group or overall" };
+  }
+
+  // Period dashboard
+  if (
+    has(/\b(today|mtd|ytd|qtd|this month|this year|this quarter|last \d+ months?|last 6|last six|yesterday)\b/) &&
+    has(/\b(sales?|revenue|invoice|transaction)\b/)
+  ) {
+    return { type: "period_dashboard", chartPolicy: "line",
+      description: "Period-scoped sales dashboard with trend + breakdowns" };
+  }
+
+  // Distribution / grouped breakdown
+  if (
+    has(/\b(by branch|by category|by dept|by department|by product|by customer|by vendor|by supplier|by region|by store|by outlet|by salesperson|by rep|breakdown|distribution|split)\b/) &&
+    !has(/\b(trend|monthly|daily|weekly)\b/)
+  ) {
+    return { type: "distribution", chartPolicy: "bar",
+      description: "Distribution -- grouped breakdown by a dimension", minRows: 1 };
+  }
+
+  // Generic
+  return { type: "generic", chartPolicy: "auto",
+    description: "General query -- chart type auto-detected from result shape" };
+}
+
+// validateResultContract(intent, rows) -> { passed, issues[], warnings[] }
+// Checks that query results match the expected shape for the detected intent.
+function validateResultContract(intent, rows) {
+  if (!intent || intent.type === "generic" || !Array.isArray(rows)) {
+    return { passed: true, issues: [], warnings: [] };
+  }
+  var issues = [];
+  var warnings = [];
+
+  if (rows.length === 0) {
+    warnings.push("Query returned 0 rows -- chart will be empty. Try a wider date range or remove filters.");
+    return { passed: true, issues: issues, warnings: warnings };
+  }
+
+  var keys = Object.keys(rows[0]);
+
+  // Must have at least one numeric column
+  var numericKeys = keys.filter(function(k) {
+    var v = rows[0][k];
+    return typeof v === "number" ||
+      (v !== null && v !== "" && !isNaN(parseFloat(String(v))) && isFinite(parseFloat(String(v))));
+  });
+  if (numericKeys.length === 0) {
+    issues.push("No numeric/metric column found -- chart would show no data. Regenerating with metric requirement.");
+  }
+
+  // Trend checks
+  if (intent.type === "trend") {
+    var labelRe = intent.requiredLabel || /date|month|day|week|year|period|saledate|salemonth/i;
+    var hasDateLabel = keys.some(function(k) { return labelRe.test(k); });
+    if (!hasDateLabel) {
+      issues.push(
+        "Trend query must have a date/time label column (e.g. SaleDate, SaleMonth). " +
+        "Regenerating to include time-based grouping."
+      );
+    }
+    if (rows.length < 2) {
+      warnings.push(
+        "Trend has only " + rows.length + " data point(s) -- not enough for a trend line. " +
+        "Consider widening the date range."
+      );
+    }
+    // Single-period dominance check
+    if (rows.length >= 4 && numericKeys.length > 0) {
+      var nk = numericKeys[0];
+      var values = rows.map(function(r) { return Math.abs(parseFloat(String(r[nk] != null ? r[nk] : 0)) || 0); });
+      var total = values.reduce(function(s, v) { return s + v; }, 0);
+      var maxVal = Math.max.apply(null, values);
+      if (total > 0 && maxVal / total > 0.98) {
+        warnings.push(
+          "One period accounts for 98%+ of the total -- possible date filter mismatch or data gap. " +
+          "Verify the trend query covers the expected range."
+        );
+      }
+    }
+  }
+
+  // AOV check
+  if (intent.type === "aov") {
+    var hasAvgCol = keys.some(function(k) { return /avg|average|aov|mean/i.test(k); });
+    if (!hasAvgCol) {
+      issues.push(
+        "AOV query should return an AVG column (e.g. AvgOrderValue). " +
+        "Found: " + keys.slice(0, 6).join(", ") + ". Regenerating with explicit AVG instruction."
+      );
+    }
+  }
+
+  // Negative-only totals check
+  if (numericKeys.length > 0 && rows.length > 2) {
+    var nk0 = numericKeys[0];
+    var allNeg = rows.every(function(r) {
+      return (parseFloat(String(r[nk0] != null ? r[nk0] : 0)) || 0) < 0;
+    });
+    if (allNeg) {
+      warnings.push(
+        "All metric values are negative -- this may indicate a returns/credits view. " +
+        "Check you are querying the correct view for sales (not returns)."
+      );
+    }
+  }
+
+  return { passed: issues.length === 0, issues: issues, warnings: warnings };
+}
+
+// tagColumns(rows) -> { [colName]: "money"|"count"|"ratio"|"date"|"id"|"text" }
+// Assigns semantic metric tags for deterministic formatting.
+function tagColumns(rows) {
+  if (!rows || !rows.length) return {};
+  var keys = Object.keys(rows[0]);
+  var tags = {};
+  keys.forEach(function(k) {
+    // Date
+    if (/date|dt$|\bday\b|month$|year$|period$|created|modified|saledate|salemonth|invoicedt/i.test(k)) {
+      tags[k] = "date"; return;
+    }
+    // ID / code
+    if (/(\bid$|^id\b|_id$|code$|no$|num$|number$)/i.test(k)) {
+      tags[k] = "id"; return;
+    }
+    // Ratio / percentage
+    if (/pct$|percent|ratio|rate$|share$|growth$|margin/i.test(k)) {
+      tags[k] = "ratio"; return;
+    }
+    // Count / quantity
+    if (/count$|qty$|quantity$|invoicescount|invoicecount|orderscount|transactioncount|txcount|rowcount|units?$|billscount/i.test(k)) {
+      tags[k] = "count"; return;
+    }
+    // Numeric check on first 5 rows
+    var samples = rows.slice(0, 5).map(function(r) { return r[k]; });
+    var isNumeric = samples.some(function(v) {
+      return typeof v === "number" ||
+        (v !== null && v !== "" && !isNaN(parseFloat(String(v))) && isFinite(parseFloat(String(v))));
+    });
+    if (isNumeric) {
+      tags[k] = /amount|net|sales?|revenue|total|value|cost|price|avg|average|aov|profit|earning/i.test(k)
+        ? "money" : "count";
+    } else {
+      tags[k] = "text";
+    }
+  });
+  return tags;
+}
+
 module.exports = {
   buildSchemaCatalog,
   extractSqlFromLlmText,
@@ -426,4 +615,7 @@ module.exports = {
   summarizeAdaptiveResult,
   isFollowUpQuestion,
   analyzeDataResult,
+  classifyQueryIntent,
+  validateResultContract,
+  tagColumns,
 };

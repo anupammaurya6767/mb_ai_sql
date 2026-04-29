@@ -706,7 +706,23 @@ async function apiFetch(path, { method = "GET", body, token } = {}) {
 /* ═══════════════════════════════════════════════
    CHART DETECTION ENGINE
 ═══════════════════════════════════════════════ */
-function formatNum(n) {
+const SALE_VALUE_DIVISOR = 1e5;
+
+function isSaleValueKey(key = '') {
+  const k = String(key || '').toLowerCase();
+  return (
+    /(sale|salenetamount|totalsales|salesamount|salesbeforetax|revenue|netamount|amount|value|purchase|totalpurchase|puramount|cost|amt|ordervalue|avgordervalue)/.test(k) &&
+    !/(qty|quantity|count|id|code|rate|price|mrp|tax|discount|invoicecount|customercount)/.test(k)
+  );
+}
+
+function scaleSaleValue(n, key = '') {
+  const x = parseFloat(n);
+  if (isNaN(x)) return x;
+  return isSaleValueKey(key) ? (x / SALE_VALUE_DIVISOR) : x;
+}
+
+function formatCompactNumber(n) {
   const x = parseFloat(n);
   if (isNaN(x)) return String(n ?? '');
   const abs = Math.abs(x);
@@ -716,15 +732,66 @@ function formatNum(n) {
   return x % 1 === 0 ? String(x) : x.toFixed(2);
 }
 
+function formatNum(n, key = '') {
+  const scaled = scaleSaleValue(n, key);
+  if (isNaN(scaled)) return String(n ?? '');
+  if (isSaleValueKey(key)) return Number(scaled).toLocaleString('en-IN', { maximumFractionDigits: 2 }) + ' L';
+  return formatCompactNumber(scaled);
+}
+
+function isPlainNumericString(v) {
+  const s = String(v ?? '').trim();
+  if (!s) return false;
+  return /^-?\d+(?:\.\d+)?$/.test(s);
+}
+
+function shouldFormatTableNumeric(key, value) {
+  if (value === null || value === undefined) return false;
+  const k = String(key || '').toLowerCase();
+  // Keep identifiers and dates exactly as source values.
+  if (
+    /id$|_id$|(^|_)(id|code|no|num|ref|invoice)(_|$)/.test(k) ||
+    /date|dt|time/.test(k)
+  ) return false;
+  if (typeof value === 'number') return Number.isFinite(value);
+  return isPlainNumericString(value);
+}
+
+function formatTableNumericValue(key, value) {
+  if (isSaleValueKey(key)) {
+    return formatNum(value, key);
+  }
+  const n = Number(value);
+  if (!Number.isFinite(n)) return String(value ?? '');
+  return n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+}
+
 /* Format a rupee value for KPI cards: ₹ prefix + Lakh/Crore */
 function fmtRupee(n) {
   const x = parseFloat(n);
   if (isNaN(x)) return '—';
-  const abs = Math.abs(x);
-  if (abs >= 1e7) return '₹' + (x/1e7).toFixed(2) + ' Cr';
-  if (abs >= 1e5) return '₹' + (x/1e5).toFixed(2) + ' L';
-  if (abs >= 1e3) return '₹' + (x/1e3).toFixed(1) + 'K';
-  return '₹' + x.toFixed(2);
+  const scaled = x / SALE_VALUE_DIVISOR;
+  return '₹' + scaled.toLocaleString('en-IN', { maximumFractionDigits: 2 }) + ' L';
+}
+
+function localizeWesternUnitsToIndian(text) {
+  const src = String(text ?? '');
+  if (!src) return src;
+  return src
+    .replace(/([$₹])?\s*([\d,.]+)\s*(billion|bn)\b/gi, (_, sym, num) => {
+      const n = parseFloat(String(num).replace(/,/g, ''));
+      if (!isFinite(n)) return _;
+      const inLakhs = n * 10000;
+      const prefix = sym || '';
+      return `${prefix}${inLakhs.toLocaleString('en-IN', { maximumFractionDigits: 2 })} lakh`;
+    })
+    .replace(/([$₹])?\s*([\d,.]+)\s*(million|mn)\b/gi, (_, sym, num) => {
+      const n = parseFloat(String(num).replace(/,/g, ''));
+      if (!isFinite(n)) return _;
+      const inLakhs = n * 10;
+      const prefix = sym || '';
+      return `${prefix}${inLakhs.toLocaleString('en-IN', { maximumFractionDigits: 2 })} lakh`;
+    });
 }
 
 /* Convert dd.mm.yyyy → yyyy-mm-dd for unambiguous SQL date filtering */
@@ -990,7 +1057,7 @@ function BarChart({ rows, labelCol, valueCols, title, forceVertical = false, bar
   const series = valueCols.map((k, i) => ({
     name: k,
     type: 'bar',
-    data: rows.map(r => parseFloat(r[k]) || 0),
+    data: rows.map(r => scaleSaleValue(r[k], k) || 0),
     itemStyle: {
       color: {
         type: 'linear',
@@ -1099,7 +1166,7 @@ function LineChart({ rows, labelCol, valueCols, title }) {
         },
       },
       emphasis: { focus: 'series' },
-      data: rows.map(r => parseFloat(r[k]) || 0),
+      data: rows.map(r => scaleSaleValue(r[k], k) || 0),
     };
   });
 
@@ -1151,7 +1218,7 @@ function PieChart({ rows, labelCol, valueCol, title }) {
 
   const t = buildEchartsTheme();
   const data = rows
-    .map(r => ({ name: String(r[labelCol] ?? ''), value: Math.abs(parseFloat(r[valueCol]) || 0) }))
+    .map(r => ({ name: String(r[labelCol] ?? ''), value: Math.abs(scaleSaleValue(r[valueCol], valueCol) || 0) }))
     .filter(d => d.value > 0);
 
   if (data.length === 0) return null;
@@ -1266,18 +1333,37 @@ function BarAxisPicker({ active, onChange }) {
   );
 }
 
-function SmartChart({ rows, label }) {
+function SmartChart({ rows, label, chartPolicyHint, columnTags }) {
   const cfg = useMemo(() => detectChart(rows), [rows]);
-  /* User-chosen override; null = trust auto-detect */
+
+  /* Map server chartPolicy → local type name */
+  function policyToType(policy) {
+    if (!policy || policy === 'auto' || policy === 'kpi_card') return null;
+    if (policy === 'line') return 'line';
+    if (policy === 'bar') return 'bar';
+    if (policy === 'pie') return 'pie';
+    return null;
+  }
+
+  /* User-chosen override; null = trust policy/auto-detect */
   const [override, setOverride] = useState(null);
-  const [barAxis, setBarAxis] = useState('auto');
+  const [barAxis, setBarAxis] = useState('vertical');
 
   if (!cfg) return null;
 
-  const type       = override || cfg.type;
+  /* Priority: user override > server chartPolicy > auto-detected */
+  const policyType = policyToType(chartPolicyHint);
+  const type       = override || policyType || cfg.type;
   const pieValCol  = cfg.valueCol || (cfg.valueCols && cfg.valueCols[0]);
   const typeIcons  = { bar:'📊', line:'📈', pie:'🥧' };
-  const autoLabel  = override ? '' : ' (auto)';
+  const sourceLabel = override ? 'user' : policyType ? 'intent policy' : 'auto';
+
+  /* Annotate value columns with money/count tag from columnTags */
+  function formatColLabel(col) {
+    if (!columnTags || !columnTags[col]) return col;
+    const tagIcons = { money: ' ₹', count: ' #', ratio: ' %', date: ' 📅', id: ' 🔑', text: '' };
+    return col + (tagIcons[columnTags[col]] || '');
+  }
 
   return (
     <div className="chart-wrapper mt-4 fade-in w-full min-w-0">
@@ -1289,7 +1375,7 @@ function SmartChart({ rows, label }) {
           <span style={{
             fontSize:10, padding:'2px 8px', borderRadius:20, whiteSpace:'nowrap',
             background:'var(--brand-soft,#eef2ff)', color:'var(--brand,#2563eb)', fontWeight:700,
-          }}>{type}{autoLabel}</span>
+          }}>{type} ({sourceLabel})</span>
         </div>
         <div className="flex items-center flex-wrap gap-2 justify-end">
           {type === 'bar' && <BarAxisPicker active={barAxis} onChange={setBarAxis} />}
@@ -1363,9 +1449,9 @@ function ChartWithToggle({ rows, labelCol, valueCols, valueCol, title, icon }) {
           <div style={{
             marginTop:8, padding:'6px 12px', borderRadius:8,
             background:'var(--brand-soft)', border:'1px solid var(--brand-light)',
-            fontSize:11, color:'var(--brand)', fontWeight:600, display:'inline-flex', alignItems:'center', gap:6,
+            fontSize:11, color:'var(--text-strong)', fontWeight:600, display:'inline-flex', alignItems:'center', gap:6,
           }}>
-            🏆 Top: <strong>{topLabel}</strong> — {pct}% of total
+            🏆 Top: <strong style={{color:'var(--brand)'}}>{topLabel}</strong> — {pct}% of total
           </div>
         );
       })()}
@@ -1455,9 +1541,8 @@ function DataTable({ rows, maxHeight = "400px" }) {
                     ? <span className="text-slate-300">—</span>
                     : (() => {
                         const v = r[h];
-                        const n = parseFloat(v);
-                        if (!isNaN(n) && String(v).trim() !== '') {
-                          return <span className="font-mono text-slate-700">{typeof v === 'number' ? v.toLocaleString() : v}</span>;
+                        if (shouldFormatTableNumeric(h, v)) {
+                          return <span className="font-mono text-slate-700">{formatTableNumericValue(h, v)}</span>;
                         }
                         return String(v);
                       })()
@@ -1496,15 +1581,20 @@ function StatsBar({ rows }) {
     return { key: k, sum, count: vals.length, avg: sum / vals.length };
   });
 
+  const fmtStat = (n, key) => {
+    if (isSaleValueKey(key)) return formatNum(n, key);
+    return Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  };
+
   return (
     <div className="grid-stats mb-4">
       {stats.map((s, i) => (
         <div key={s.key} className={`kpi-card ${KPI_GRADIENTS[i % KPI_GRADIENTS.length]} fade-in`}>
           <span className="kpi-icon">{['📈','💰','📦','🏆'][i % 4]}</span>
-          <div className="kpi-val" style={{position:'relative',zIndex:1}}>{formatNum(s.sum)}</div>
+          <div className="kpi-val" style={{position:'relative',zIndex:1}}>{fmtStat(s.sum, s.key)}</div>
           <div className="kpi-lbl" style={{position:'relative',zIndex:1}}>{s.key}</div>
           <div style={{position:'relative',zIndex:1,marginTop:10,display:'flex',alignItems:'center',gap:12,fontSize:11,opacity:0.8}}>
-            <span>avg {formatNum(s.avg)}</span>
+            <span>avg {fmtStat(s.avg, s.key)}</span>
             <span>·</span>
             <span>{s.count} rows</span>
           </div>
@@ -1659,12 +1749,12 @@ function getPeriodRange(period) {
       from = toDMY(new Date(now.getFullYear(), qStart, 1)); break;
     }
     case 'ytd': {
-      /* Indian fiscal year: Apr 1 */
-      const fyYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
-      from = toDMY(new Date(fyYear, 3, 1)); break;
+      /* Calendar YTD: Jan 1 -> today (keeps YTD distinct from QTD) */
+      from = toDMY(new Date(now.getFullYear(), 0, 1)); break;
     }
     case '6m': {
-      const d = new Date(now); d.setMonth(d.getMonth() - 6); d.setDate(1);
+      /* Last 6 months including current month: current + previous 5 */
+      const d = new Date(now); d.setMonth(d.getMonth() - 5); d.setDate(1);
       from = toDMY(d); break;
     }
     default: from = today;
@@ -1789,14 +1879,25 @@ function parseFromToDateRange(question) {
 function detectSalesDashboardIntent(question) {
   const q = String(question || '').toLowerCase();
   const salesLike = /\b(sale|sales|revenue|invoice)\b/.test(q);
-  if (!salesLike) return null;
-  if (/\b(today|today'?s)\b/.test(q)) return "today";
-  if (/\b(yesterday|yday|yday'?s)\b/.test(q)) return "yesterday";
-  if (/\b(mtd|month[\s-]*to[\s-]*date|this month)\b/.test(q)) return "mtd";
-  if (/\b(qtd|quarter[\s-]*to[\s-]*date|this quarter)\b/.test(q)) return "qtd";
-  if (/\b(ytd|year[\s-]*to[\s-]*date|this year)\b/.test(q)) return "ytd";
-  if (/\b(last\s*6\s*months?|last\s*six\s*months?)\b/.test(q)) return "6m";
-  if (parseFromToDateRange(q)) return "custom";
+  const pToday = /\b(today|today'?s)\b/.test(q);
+  const pYesterday = /\b(yesterday|yday|yday'?s)\b/.test(q);
+  const pMtd = /\b(mtd|month[\s-]*to[\s-]*date|this month)\b/.test(q);
+  const pQtd = /\b(qtd|quarter[\s-]*to[\s-]*date|this quarter)\b/.test(q);
+  const pYtd = /\b(ytd|year[\s-]*to[\s-]*date|this year)\b/.test(q);
+  const p6m = /\b(last\s*6\s*months?|last\s*six\s*months?)\b/.test(q);
+  const pCustom = !!parseFromToDateRange(q);
+
+  // UX shortcut: in AI Query, period-only prompts like "mtd"/"ytd"
+  // should still open the Sales dashboard charts (branch/dept/category/trend).
+  if (!salesLike && !(pToday || pYesterday || pMtd || pQtd || pYtd || p6m || pCustom)) return null;
+
+  if (pToday) return "today";
+  if (pYesterday) return "yesterday";
+  if (pMtd) return "mtd";
+  if (pQtd) return "qtd";
+  if (pYtd) return "ytd";
+  if (p6m) return "6m";
+  if (pCustom) return "custom";
   return null;
 }
 
@@ -1841,6 +1942,11 @@ const AI_GROUPBY_KEYS = ['cat', 'dept'];
 function buildAIGroupQuestion(groupKey, from, to) {
   const f = dmyToISO(from);
   const t = dmyToISO(to);
+  if (groupKey === 'kpi_total') {
+    return `Total sales amount and transaction count from ${f} to ${t}. Use dbo.VwAISalesData. ` +
+      `SELECT SUM(SaleNetAmount) AS TotalSales, COUNT(*) AS TransactionCount ` +
+      `FROM dbo.VwAISalesData WHERE CAST(InvoiceDt AS date) BETWEEN '${f}' AND '${t}'.`;
+  }
   if (groupKey === 'trend_daily') {
     return `Day-wise sales AND invoice count AND customer count from ${f} to ${t}. Use dbo.VwAISalesData. ` +
       `SELECT CONVERT(varchar(12), CAST(InvoiceDt AS date), 105) AS SaleDate, ` +
@@ -1916,6 +2022,8 @@ function SalesPeriodPanel({ auth }) {
   const [period,        setPeriod]      = useState('mtd');
   const [loading,       setLoading]     = useState(false);
   const [rows,          setRows]        = useState(null);     // flat dataset rows (kept for KPI stats)
+  const [kpiTotal,      setKpiTotal]    = useState(0);
+  const [kpiTxCount,    setKpiTxCount]  = useState(0);
   const [trendAiRows,   setTrendAiRows]  = useState(null);   // AI trend rows (daily or monthly)
   const [branchAiRows,  setBranchAiRows] = useState(null);   // AI branch rows (BranchAlias)
   const [deptAiRows,    setDeptAiRows]  = useState(null);    // AI dept rows
@@ -1968,6 +2076,7 @@ function SalesPeriodPanel({ auth }) {
     if (!salesDataset) return;
     const activePeriod = p || period;
     setLoading(true); setError('');
+    setKpiTotal(0); setKpiTxCount(0);
     setRows(null); setTrendAiRows(null); setBranchAiRows(null); setDeptAiRows(null); setCatAiRows(null);
     const { from, to } = getPeriodRange(activePeriod);
     try {
@@ -1985,6 +2094,9 @@ function SalesPeriodPanel({ auth }) {
         ? aiQ(buildAIGroupQuestion(trendKey, from, to))
         : Promise.resolve([]);
 
+      // Full-period KPI aggregate (not affected by flat dataset 2k row cap)
+      const kpiPromise = aiQ(buildAIGroupQuestion('kpi_total', from, to));
+
       // Branch AI query (BranchAlias via JOIN with VwMstBranchEntry)
       const branchPromise = aiQ(buildAIGroupQuestion('branch', from, to));
 
@@ -1994,14 +2106,22 @@ function SalesPeriodPanel({ auth }) {
       // Cat AI query
       const catPromise = aiQ(buildAIGroupQuestion('cat', from, to));
 
-      const [flatData, trendData, branchData, deptData, catData] =
-        await Promise.all([flatPromise, trendPromise, branchPromise, deptPromise, catPromise]);
+      const [flatData, trendData, branchData, deptData, catData, kpiData] =
+        await Promise.all([flatPromise, trendPromise, branchPromise, deptPromise, catPromise, kpiPromise]);
 
       setRows(flatData);
       setTrendAiRows(trendData);
       setBranchAiRows(branchData);
       setDeptAiRows(deptData);
       setCatAiRows(catData);
+      const kpiRow = Array.isArray(kpiData) && kpiData.length ? kpiData[0] : null;
+      if (kpiRow) {
+        const keys = Object.keys(kpiRow);
+        const totalKey = keys.find(k => /totalsales|saleamount|salenetamount|netsales|revenue|amount/i.test(k));
+        const txKey = keys.find(k => /transactioncount|txcount|rowcount|count/i.test(k));
+        setKpiTotal(parseFloat(totalKey ? kpiRow[totalKey] : 0) || 0);
+        setKpiTxCount(parseFloat(txKey ? kpiRow[txKey] : 0) || 0);
+      }
     } catch(e) { setError(e.message); }
     finally { setLoading(false); }
   }
@@ -2011,14 +2131,11 @@ function SalesPeriodPanel({ auth }) {
   function handlePeriod(p) { setPeriod(p); loadAll(p); }
 
   /* Total from flat rows */
-  const total = useMemo(() => {
-    if (!rows?.length || !valueCol) return 0;
-    return rows.reduce((s, r) => s + (parseFloat(r[valueCol]) || 0), 0);
-  }, [rows, valueCol]);
+  const total = kpiTotal;
 
   const periodLabel = PERIODS.find(p => p.key === period)?.label || period;
   const { from, to } = getPeriodRange(period);
-  const txCount = rows ? rows.length.toLocaleString() + ' transactions' : '';
+  const txCount = kpiTxCount ? kpiTxCount.toLocaleString() + ' transactions' : '';
   const displayValueCol = valueCol || 'SaleNetAmount';
 
   /* Pill style helper */
@@ -2051,26 +2168,34 @@ function SalesPeriodPanel({ auth }) {
     return aggregateBy(rows, col, valueCol).slice(0, 30).map(r => ({ label: r.label, [valueCol]: r.value }));
   }, [branchAiRows, rows, valueCol]);
 
-  /* Trend chart rows — built from AI time-series query (TotalSales + InvoiceCount + CustomerCount) */
+  /* Trend chart rows — prefer AI time-series query, fallback to flat dataset aggregation */
   const trendChartRows = useMemo(() => {
-    if (!trendAiRows?.length) return [];
-    const keys = Object.keys(trendAiRows[0]);
-    const labelCol = keys.find(k => /date|month|day|saledate|salemonth/i.test(k)) || keys[0];
-    const salesCol = keys.find(k => /totalsales|saleamount|salenetamount|netsales/i.test(k))
-                  || keys.find(k => /sales|amount|net|revenue/i.test(k) && !/count/i.test(k))
-                  || keys[1];
-    const invoiceCountCol = keys.find(k => /invoicecount|invoice.*count/i.test(k));
-    const customerCountCol = keys.find(k => /customercount|customer.*count/i.test(k));
-    if (!labelCol || !salesCol) return [];
-    return trendAiRows
-      .filter(r => r[labelCol] != null)
-      .map(r => {
-        const row = { label: String(r[labelCol]), TotalSales: parseFloat(r[salesCol]) || 0 };
-        if (invoiceCountCol) row.InvoiceCount = parseFloat(r[invoiceCountCol]) || 0;
-        if (customerCountCol) row.CustomerCount = parseFloat(r[customerCountCol]) || 0;
-        return row;
-      });
-  }, [trendAiRows]);
+    if (trendAiRows?.length) {
+      const keys = Object.keys(trendAiRows[0]);
+      const labelCol = keys.find(k => /date|month|day|saledate|salemonth/i.test(k)) || keys[0];
+      const salesCol = keys.find(k => /totalsales|saleamount|salenetamount|netsales/i.test(k))
+                    || keys.find(k => /sales|amount|net|revenue/i.test(k) && !/count/i.test(k))
+                    || keys[1];
+      const invoiceCountCol = keys.find(k => /invoicecount|invoice.*count/i.test(k));
+      const customerCountCol = keys.find(k => /customercount|customer.*count/i.test(k));
+      if (!labelCol || !salesCol) return [];
+      return trendAiRows
+        .filter(r => r[labelCol] != null)
+        .map(r => {
+          const row = { label: String(r[labelCol]), TotalSales: parseFloat(r[salesCol]) || 0 };
+          if (invoiceCountCol) row.InvoiceCount = parseFloat(r[invoiceCountCol]) || 0;
+          if (customerCountCol) row.CustomerCount = parseFloat(r[customerCountCol]) || 0;
+          return row;
+        });
+    }
+
+    // Fallback path: derive trend from flat rows if AI trend returns empty
+    if (!rows?.length || !valueCol || !dateCol) return [];
+    const base = (period === 'mtd')
+      ? aggregateByDate(rows, dateCol, valueCol)
+      : aggregateByMonth(rows, dateCol, valueCol);
+    return base.map(r => ({ label: r.label, TotalSales: parseFloat(r.value) || 0 }));
+  }, [trendAiRows, rows, valueCol, dateCol, period]);
 
   /* Build AI chart rows for dept */
   const deptChartRows = useMemo(() => {
@@ -2152,7 +2277,15 @@ function SalesPeriodPanel({ auth }) {
                   ...(trendChartRows[0]?.InvoiceCount != null ? ['InvoiceCount'] : []),
                   ...(trendChartRows[0]?.CustomerCount != null ? ['CustomerCount'] : []),
                 ]}
-                title={period === 'mtd' ? 'MTD Daily — Sales & Invoice Count' : 'Monthly Trend — Sales & Invoice Count'}
+                title={
+                  period === 'mtd'
+                    ? 'MTD Date-wise — Sales & Invoice Count'
+                    : period === 'qtd'
+                      ? 'QTD Month-wise — Sales & Invoice Count'
+                      : period === 'ytd'
+                        ? 'YTD Month-wise — Sales & Invoice Count'
+                        : 'Last 6 Months — Month-wise Sales & Invoice Count'
+                }
                 icon="📅"
               />
             </div>
@@ -2199,7 +2332,7 @@ function SalesPeriodPanel({ auth }) {
         </div>
       )}
 
-      {!loading && (branchAiRows !== null || trendAiRows !== null) && !hasAnyData && (
+      {!loading && !hasAnyData && (
         <p className="text-sm py-4 text-center" style={{color:'var(--text-muted)'}}>
           No sales data found for {periodLabel} ({from} → {to})
         </p>
@@ -2673,9 +2806,18 @@ function ObjectCard({ obj, type, auth, cols, expanded, onToggle, onPreview, onAs
    AI QUERY PANEL
 ═══════════════════════════════════════════════ */
 function AIQueryPanel({ auth, initialContext }) {
+  const AI_PROGRESS_STEPS = [
+    { label: "Understanding your question", atMs: 0 },
+    { label: "Building SQL from prompt", atMs: 900 },
+    { label: "Running query on database", atMs: 2500 },
+    { label: "Validating result + formatting", atMs: 5200 },
+    { label: "Preparing chart + answer", atMs: 8200 },
+  ];
+
   const [question, setQuestion]       = useState("");
   const [context, setContext]         = useState(initialContext || null);
   const [loading, setLoading]         = useState(false);
+  const [aiProgress, setAiProgress]   = useState({ step: 0, pct: 8, startedAt: 0 });
   const [result, setResult]           = useState(null);       // last DB result
   const [error, setError]             = useState("");
   const [totals, setTotals]           = useState(false);
@@ -2685,7 +2827,7 @@ function AIQueryPanel({ auth, initialContext }) {
   const [queryToDate, setQueryToDate] = useState("");
   /* Sales dashboard (intent) UI */
   const [sdDrill, setSdDrill] = useState({});
-  const [sdBarAxis, setSdBarAxis] = useState("auto");
+  const [sdBarAxis, setSdBarAxis] = useState("vertical");
 
   // Follow-up conversation state
   const [followUp, setFollowUp]       = useState("");         // current follow-up input
@@ -2694,6 +2836,22 @@ function AIQueryPanel({ auth, initialContext }) {
   const followEndRef = React.useRef(null);
 
   useEffect(() => { if (initialContext) setContext(initialContext); }, [initialContext?.table]);
+
+  useEffect(() => {
+    if (!loading) return;
+    const startedAt = Date.now();
+    setAiProgress({ step: 0, pct: 8, startedAt });
+    const t = setInterval(() => {
+      const elapsed = Date.now() - startedAt;
+      let step = 0;
+      for (let i = AI_PROGRESS_STEPS.length - 1; i >= 0; i--) {
+        if (elapsed >= AI_PROGRESS_STEPS[i].atMs) { step = i; break; }
+      }
+      const pct = Math.min(92, Math.max(8, Math.floor(8 + (elapsed / 14000) * 84)));
+      setAiProgress(prev => (prev.step === step && prev.pct === pct ? prev : { ...prev, step, pct }));
+    }, 220);
+    return () => clearInterval(t);
+  }, [loading]);
 
   // Auto-scroll conversation to bottom when new messages arrive
   useEffect(() => {
@@ -2710,6 +2868,7 @@ function AIQueryPanel({ auth, initialContext }) {
   async function run(q, tableHintOverride) {
     q = (q || question).trim();
     if (!q) { setError("Enter a question first."); return; }
+    setAiProgress({ step: 0, pct: 8, startedAt: Date.now() });
     setLoading(true); setError(""); setResult(null); setConversation([]);
     let _timeoutId = null;
     _timeoutId = setTimeout(() => {
@@ -2738,6 +2897,14 @@ function AIQueryPanel({ auth, initialContext }) {
           { token: auth.token }
         ).then(d => Array.isArray(d) ? d : []).catch(() => []);
 
+        const branchQ = buildAIGroupQuestion('branch', range.from, range.to);
+        const branchPromise = apiFetch('/api/query/adaptive', {
+          method: 'POST',
+          body: { question: branchQ, tableHint: 'dbo.VwAISalesData' },
+          token: auth.token,
+        }).then(resp => Array.isArray(resp?.data) ? resp.data : Array.isArray(resp) ? resp : [])
+          .catch(() => []);
+
         const deptQ = buildAIGroupQuestion('dept', range.from, range.to);
         const deptPromise = apiFetch('/api/query/adaptive', {
           method: 'POST',
@@ -2754,7 +2921,24 @@ function AIQueryPanel({ auth, initialContext }) {
         }).then(resp => Array.isArray(resp?.data) ? resp.data : Array.isArray(resp) ? resp : [])
           .catch(() => []);
 
-        const [dataRows, deptAiRows, catAiRows] = await Promise.all([flatPromise, deptPromise, catPromise]);
+        const useMonthlyTrend = ['qtd', 'ytd', '6m'].includes(salesIntent);
+        const trendKey = salesIntent === 'today' ? null : (useMonthlyTrend ? 'trend_monthly' : 'trend_daily');
+        const trendPromise = trendKey ? apiFetch('/api/query/adaptive', {
+          method: 'POST',
+          body: { question: buildAIGroupQuestion(trendKey, range.from, range.to), tableHint: 'dbo.VwAISalesData' },
+          token: auth.token,
+        }).then(resp => Array.isArray(resp?.data) ? resp.data : Array.isArray(resp) ? resp : [])
+          .catch(() => []) : Promise.resolve([]);
+
+        const kpiPromise = apiFetch('/api/query/adaptive', {
+          method: 'POST',
+          body: { question: buildAIGroupQuestion('kpi_total', range.from, range.to), tableHint: 'dbo.VwAISalesData' },
+          token: auth.token,
+        }).then(resp => Array.isArray(resp?.data) ? resp.data : Array.isArray(resp) ? resp : [])
+          .catch(() => []);
+
+        const [dataRows, branchAiRows, deptAiRows, catAiRows, trendAiRows, kpiRows] =
+          await Promise.all([flatPromise, branchPromise, deptPromise, catPromise, trendPromise, kpiPromise]);
 
         const keys = dataRows.length ? Object.keys(dataRows[0]) : [];
         const preferred = ['SaleNetAmount','NetAmount','Amount','SalesAmount','Revenue','Total','Value'];
@@ -2764,23 +2948,43 @@ function AIQueryPanel({ auth, initialContext }) {
           || null;
         const dateCol = keys.find(k => /invoicedt|date|dt|day|created/i.test(k)) || null;
 
+        const kpiRow = (Array.isArray(kpiRows) && kpiRows.length) ? kpiRows[0] : null;
+        const kpiKeys = kpiRow ? Object.keys(kpiRow) : [];
+        const kpiTotalKey = kpiKeys.find(k => /totalsales|saleamount|salenetamount|netsales|revenue|amount/i.test(k));
+        const kpiTxKey = kpiKeys.find(k => /transactioncount|txcount|rowcount|count/i.test(k));
+        const kpiTotal = parseFloat(kpiTotalKey ? kpiRow[kpiTotalKey] : 0) || 0;
+        const kpiTxCount = parseFloat(kpiTxKey ? kpiRow[kpiTxKey] : 0) || 0;
+
         setSdDrill({});
-        setSdBarAxis("auto");
+        setSdBarAxis("vertical");
         setResult({
           _question: q,
           _ts: Date.now(),
           rowCount: dataRows.length,
           data: dataRows,
+          // Provenance for sales dashboard path
+          intentType: 'period_dashboard',
+          intentDescription: `Period-scoped sales dashboard (${salesIntent?.toUpperCase()})`,
+          chartPolicy: 'line',
+          dataSource: 'full_aggregate',
+          contractPassed: true,
+          contractIssues: [],
+          contractWarnings: [],
+          columnTags: {},
           salesDashboard: {
             period: salesIntent,
             from: range.from,
             to: range.to,
             valueCol,
             dateCol,
+            branchAiRows,
             deptAiRows,
             catAiRows,
+            trendAiRows,
+            kpiTotal,
+            kpiTxCount,
           },
-          summary: `Showing ${salesIntent.toUpperCase()} sales — Branch, Department ✨, Category ✨ charts below.`,
+          summary: `Showing ${(salesIntent === 'custom' ? 'CUSTOM RANGE' : salesIntent.toUpperCase())} sales — Branch, Department ✨, Category ✨ charts below.`,
           sql: null,
         });
         addHistory(q);
@@ -2795,7 +2999,11 @@ function AIQueryPanel({ auth, initialContext }) {
       setResult({ ...data, _question: q, _ts: Date.now() });
       addHistory(q);
     } catch (err) { setError(err.message); }
-    finally { if (_timeoutId) clearTimeout(_timeoutId); setLoading(false); }
+    finally {
+      if (_timeoutId) clearTimeout(_timeoutId);
+      setAiProgress(prev => ({ ...prev, pct: 100 }));
+      setLoading(false);
+    }
   }
 
   // Send a follow-up analytical question about the existing result
@@ -2867,10 +3075,28 @@ function AIQueryPanel({ auth, initialContext }) {
             Add totals row
           </label>
           <button onClick={() => run()} disabled={loading} className="btn-primary justify-center sm:justify-start">
-            {loading ? <><Spinner size={14} color="white"/>Running…</> : "✨ Ask AI"}
+            {loading ? <><Spinner size={14} color="white"/>{AI_PROGRESS_STEPS[aiProgress.step]?.label || "Running…"}</> : "✨ Ask AI"}
           </button>
         </div>
       </div>
+
+      {loading && (
+        <div className="card p-4 fade-in" style={{ borderLeft: "4px solid #6366f1" }}>
+          <div className="flex items-center justify-between gap-3 mb-2">
+            <p className="text-sm font-semibold text-slate-700">Running AI query…</p>
+            <p className="text-xs font-semibold text-indigo-600">{aiProgress.pct}%</p>
+          </div>
+          <div className="w-full h-2 rounded-full overflow-hidden" style={{ background: "rgba(99,102,241,0.14)" }}>
+            <div
+              className="h-full rounded-full transition-all"
+              style={{ width: `${aiProgress.pct}%`, background: "linear-gradient(90deg,#6366f1,#8b5cf6)" }}
+            />
+          </div>
+          <p className="text-xs mt-2.5" style={{ color: "var(--text-muted)" }}>
+            {AI_PROGRESS_STEPS[aiProgress.step]?.label || "Processing request"}…
+          </p>
+        </div>
+      )}
 
       {error && <Alert type="error" msg={error} onClose={() => setError("")} />}
 
@@ -2879,7 +3105,7 @@ function AIQueryPanel({ auth, initialContext }) {
           {result.salesDashboard && (() => {
             const dash = result.salesDashboard;
             const allRows = Array.isArray(result.data) ? result.data : [];
-            const { valueCol, dateCol, period, deptAiRows: dashDeptRows, catAiRows: dashCatRows } = dash;
+            const { valueCol, dateCol, period, branchAiRows: dashBranchAiRows, deptAiRows: dashDeptRows, catAiRows: dashCatRows, trendAiRows: dashTrendAiRows } = dash;
 
             const drill = sdDrill;
             const barAxis = sdBarAxis;
@@ -2905,18 +3131,59 @@ function AIQueryPanel({ auth, initialContext }) {
               });
             };
 
-            // Branch chart rows — use resolveGroupCol fallback
-            const branchOpt = GROUP_OPTIONS.find(g => g.key === 'branch');
-            const branchCol = valueCol ? resolveGroupCol(sourceRows, branchOpt) : null;
-            const branchRows = (branchCol && valueCol)
-              ? aggregateBy(sourceRows, branchCol, valueCol).slice(0, 20).map(r => ({ label: r.label, [valueCol]: r.value }))
-              : [];
+            // Branch chart rows — prefer AI full-range rows, fallback to sampled flat rows
+            const branchRows = (() => {
+              if (dashBranchAiRows?.length) {
+                const labelCol = pickAILabelCol(dashBranchAiRows, 'branch');
+                const valCol   = pickAIValueCol(dashBranchAiRows);
+                return dashBranchAiRows
+                  .map(r => ({ label: String(r[labelCol] ?? ''), _v: parseFloat(r[valCol]) || 0 }))
+                  .filter(r => r.label && !isJunkGroupKey(r.label) && r._v > 0)
+                  .sort((a, b) => b._v - a._v).slice(0, 30)
+                  .map(r => ({ label: r.label, SaleNetAmount: r._v }));
+              }
+              const branchOpt = GROUP_OPTIONS.find(g => g.key === 'branch');
+              const branchCol = valueCol ? resolveGroupCol(sourceRows, branchOpt) : null;
+              return (branchCol && valueCol)
+                ? aggregateBy(sourceRows, branchCol, valueCol).slice(0, 20).map(r => ({ label: r.label, [valueCol]: r.value }))
+                : [];
+            })();
 
-            // Trend rows
-            const dateRows = (valueCol && dateCol && period !== "today")
-              ? (period === "mtd" || period === "custom"
-                  ? aggregateByDate(sourceRows, dateCol, valueCol).map(r => ({ label: r.label, [valueCol]: r.value }))
-                  : aggregateByMonth(sourceRows, dateCol, valueCol).map(r => ({ label: r.label, [valueCol]: r.value })))
+            // Trend rows (prefer AI full-period trend, fallback to sampled flat rows)
+            const dateRows = (() => {
+              if (period === "today") return [];
+              if (dashTrendAiRows?.length) {
+                const keys = Object.keys(dashTrendAiRows[0]);
+                const labelCol = keys.find(k => /date|month|day|saledate|salemonth/i.test(k)) || keys[0];
+                const salesCol = keys.find(k => /totalsales|saleamount|salenetamount|netsales/i.test(k))
+                  || keys.find(k => /sales|amount|net|revenue/i.test(k) && !/count/i.test(k))
+                  || keys[1];
+                const invoiceCountCol = keys.find(k => /invoicecount|invoice.*count/i.test(k));
+                const customerCountCol = keys.find(k => /customercount|customer.*count/i.test(k));
+                if (!labelCol || !salesCol) return [];
+                return dashTrendAiRows
+                  .filter(r => r[labelCol] != null)
+                  .map(r => {
+                    const row = { label: String(r[labelCol]), TotalSales: parseFloat(r[salesCol]) || 0 };
+                    if (invoiceCountCol) row.InvoiceCount = parseFloat(r[invoiceCountCol]) || 0;
+                    if (customerCountCol) row.CustomerCount = parseFloat(r[customerCountCol]) || 0;
+                    return row;
+                  });
+              }
+              if (!valueCol || !dateCol) return [];
+              return (period === "mtd" || period === "custom"
+                ? aggregateByDate(sourceRows, dateCol, valueCol).map(r => ({ label: r.label, [valueCol]: r.value }))
+                : aggregateByMonth(sourceRows, dateCol, valueCol).map(r => ({ label: r.label, [valueCol]: r.value })));
+            })();
+
+            const trendValueCols = dateRows.length > 0
+              ? (dateRows[0]?.TotalSales != null
+                ? [
+                    'TotalSales',
+                    ...(dateRows[0]?.InvoiceCount != null ? ['InvoiceCount'] : []),
+                    ...(dateRows[0]?.CustomerCount != null ? ['CustomerCount'] : []),
+                  ]
+                : [valueCol])
               : [];
 
             // Dept AI rows
@@ -2972,8 +3239,12 @@ function AIQueryPanel({ auth, initialContext }) {
                   <ChartWithToggle
                     rows={dateRows}
                     labelCol="label"
-                    valueCols={[valueCol]}
-                    title="Trend"
+                    valueCols={trendValueCols}
+                    title={trendValueCols.includes('CustomerCount')
+                      ? 'Trend — Sales, Invoice Count & Customer Count'
+                      : trendValueCols.includes('InvoiceCount')
+                        ? 'Trend — Sales & Invoice Count'
+                        : 'Trend'}
                     icon="📅"
                   />
                 )}
@@ -3024,23 +3295,109 @@ function AIQueryPanel({ auth, initialContext }) {
           {result.summary && (
             <div className="card p-4" style={{borderLeft:'4px solid #10b981'}}>
               <p className="text-xs font-semibold text-emerald-600 mb-1.5 uppercase tracking-wide">Plain-English Answer</p>
-              <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-wrap">{result.summary}</p>
+              <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-wrap">{localizeWesternUnitsToIndian(result.summary)}</p>
+              <p className="text-[11px] mt-2" style={{color:'var(--text-muted)'}}>
+                Monetary display unit is Lakhs (value ÷ 10^5) for amount/value fields.
+              </p>
             </div>
           )}
 
-          {/* Auto-retry badge */}
-          {result.retried && (
+          {/* ── Provenance + Intent badge ──────────────────────────────── */}
+          {(result.intentType || result.dataSource) && (() => {
+            const intentColors = {
+              trend:            { bg: '#eff6ff', border: '#bfdbfe', color: '#1d4ed8', icon: '📈' },
+              ranking:          { bg: '#f0fdf4', border: '#bbf7d0', color: '#15803d', icon: '🏆' },
+              distribution:     { bg: '#fdf4ff', border: '#e9d5ff', color: '#7e22ce', icon: '📊' },
+              kpi:              { bg: '#fff7ed', border: '#fed7aa', color: '#c2410c', icon: '🎯' },
+              aov:              { bg: '#fefce8', border: '#fde68a', color: '#92400e', icon: '🧾' },
+              period_dashboard: { bg: '#f0fdfa', border: '#99f6e4', color: '#0f766e', icon: '📅' },
+              generic:          { bg: '#f8fafc', border: '#e2e8f0', color: '#475569', icon: '🔍' },
+            };
+            const c = intentColors[result.intentType] || intentColors.generic;
+            const sourceLabel = result.dataSource === 'full_aggregate' ? '✅ Full aggregate' : '⚠️ Sample fallback';
+            return (
+              <div style={{
+                display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8,
+                padding: '7px 12px', borderRadius: 10,
+                background: c.bg, border: `1px solid ${c.border}`,
+              }}>
+                <span style={{ fontSize: 13 }}>{c.icon}</span>
+                <span style={{ fontSize: 11, fontWeight: 700, color: c.color, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Intent: {result.intentType || 'generic'}
+                </span>
+                {result.intentDescription && (
+                  <span style={{ fontSize: 11, color: '#64748b' }}>— {result.intentDescription}</span>
+                )}
+                <span style={{
+                  marginLeft: 'auto', fontSize: 11, fontWeight: 600,
+                  color: result.dataSource === 'full_aggregate' ? '#059669' : '#d97706',
+                }}>
+                  {sourceLabel}
+                </span>
+                {result.chartPolicy && result.chartPolicy !== 'auto' && (
+                  <span style={{ fontSize: 11, color: '#94a3b8' }}>
+                    · Chart: {result.chartPolicy}
+                  </span>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* ── Contract validation warnings ───────────────────────────── */}
+          {result.contractWarnings && result.contractWarnings.length > 0 && (
+            <div style={{
+              borderRadius: 10, border: '1px solid #fde68a', background: '#fffbeb',
+              padding: '10px 14px',
+            }}>
+              <p style={{ fontSize: 12, fontWeight: 700, color: '#92400e', marginBottom: 4 }}>⚠️ Data Quality Notice</p>
+              {result.contractWarnings.map((w, i) => (
+                <p key={i} style={{ fontSize: 12, color: '#78350f', marginBottom: 2 }}>• {w}</p>
+              ))}
+            </div>
+          )}
+
+          {/* ── Contract hard-fail (chart blocked) ────────────────────── */}
+          {result.contractPassed === false && result.contractIssues && result.contractIssues.length > 0 && (
+            <div style={{
+              borderRadius: 10, border: '1px solid #fca5a5', background: '#fef2f2',
+              padding: '10px 14px',
+            }}>
+              <p style={{ fontSize: 12, fontWeight: 700, color: '#b91c1c', marginBottom: 4 }}>
+                ❌ Chart blocked — result doesn't match expected format
+              </p>
+              {result.contractIssues.map((issue, i) => (
+                <p key={i} style={{ fontSize: 12, color: '#7f1d1d', marginBottom: 2 }}>• {issue}</p>
+              ))}
+              <p style={{ fontSize: 11, color: '#b91c1c', marginTop: 6 }}>
+                The data table is still shown below. Try rephrasing your question or check the SQL.
+              </p>
+            </div>
+          )}
+
+          {/* ── Auto-retry badges ──────────────────────────────────────── */}
+          {result.retried && !result.contractRetried && (
             <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
               <span>⚡ Auto-corrected SQL error — query was retried and succeeded.</span>
+            </div>
+          )}
+          {result.contractRetried && (
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+              <span>✅ Output contract enforced — query was auto-regenerated to match the expected format.</span>
             </div>
           )}
 
           {/* Stats bar */}
           {result.data && result.data.length > 0 && <StatsBar rows={result.data} />}
 
-          {/* Chart — only if data is chartable */}
-          {result.data && result.data.length > 1 && !result.salesDashboard && (
-            <SmartChart rows={result.data} label="AI Result Chart" />
+          {/* Chart — only if data is chartable and contract passed */}
+          {result.data && result.data.length > 1 && !result.salesDashboard && result.contractPassed !== false && (
+            <SmartChart
+              key={`ai-result-${result._ts || 0}`}
+              rows={result.data}
+              label="AI Result Chart"
+              chartPolicyHint={result.chartPolicy}
+              columnTags={result.columnTags}
+            />
           )}
 
           {/* SQL toggle */}
@@ -3192,7 +3549,6 @@ function DataPanel({ auth }) {
   const [fySelect, setFy]       = useState("");
   const [dateFrom, setFrom]     = useState("");
   const [dateTo, setTo]         = useState("");
-  const [branch, setBranch]     = useState("");
   const [dept, setDept]         = useState("");
   const [cat, setCat]           = useState("");
   const [status, setStatus]     = useState("");
@@ -3223,13 +3579,47 @@ function DataPanel({ auth }) {
 
   const ds = config?.datasets?.find(d => d.key === dataset);
   const f  = ds?.filters || {};
+  const activeBranchFilters = selectedBranches.filter(Boolean);
+
+  const branchMetricSummary = useMemo(() => {
+    if (!Array.isArray(branchMetrics) || branchMetrics.length === 0) return null;
+    const readNum = (row, re) => {
+      const key = Object.keys(row).find(k => re.test(k));
+      if (!key) return 0;
+      const n = Number(row[key]);
+      return Number.isFinite(n) ? n : 0;
+    };
+    const readBranchId = (row) => {
+      const key = Object.keys(row).find(k => /branch.?id/i.test(k));
+      return key ? String(row[key] ?? '').trim() : '';
+    };
+    const salesLeader = branchMetrics.reduce((best, row) => {
+      const score = readNum(row, /totalsales|sale.?net.?amount|saleamount|netsale/i);
+      return score > best.score ? { id: readBranchId(row), score } : best;
+    }, { id: '', score: -Infinity });
+    const qtyLeader = branchMetrics.reduce((best, row) => {
+      const score = readNum(row, /qty|quantity/i);
+      return score > best.score ? { id: readBranchId(row), score } : best;
+    }, { id: '', score: -Infinity });
+    const beforeTaxLeader = branchMetrics.reduce((best, row) => {
+      const score = readNum(row, /before.?tax|pretax|sale.?amount.?before/i);
+      return score > best.score ? { id: readBranchId(row), score } : best;
+    }, { id: '', score: -Infinity });
+    const netSales = branchMetrics.reduce((acc, row) => acc + readNum(row, /totalsales|sale.?net.?amount|saleamount|netsale/i), 0);
+    return {
+      salesLeader,
+      qtyLeader,
+      beforeTaxLeader,
+      netSales,
+    };
+  }, [branchMetrics]);
 
   async function loadDataset() {
     setLoading(true); setError(""); setResult(null);
     const params = new URLSearchParams({ limit });
     if (fySelect) { params.set("fy", fySelect); }
     else { if (dateFrom) params.set("from", dateFrom); if (dateTo) params.set("to", dateTo); }
-    if (selectedBranches.length > 0) params.set("branch", selectedBranches[0]); // API takes first branch for now
+    if (activeBranchFilters.length > 0) activeBranchFilters.forEach(id => params.append("branch", id));
     if (dept)   params.set("department", dept);
     if (cat)    params.set("category", cat);
     if (status) params.set("status", status);
@@ -3331,9 +3721,26 @@ function DataPanel({ auth }) {
                 />
               </div>
             </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1.5" style={{color:'var(--text-muted)'}}>Calendar (month quick pick)</label>
+              <input
+                type="month"
+                className="input-base"
+                onChange={e => {
+                  const v = e.target.value;
+                  if (!v) return;
+                  const [yy, mm] = v.split('-').map(Number);
+                  if (!yy || !mm) return;
+                  const start = new Date(yy, mm - 1, 1);
+                  const end = new Date(yy, mm, 0);
+                  setFrom(toDMY(start));
+                  setTo(toDMY(end));
+                }}
+              />
+            </div>
           </>
         )}
-        {f.branch?.enabled && (
+        {(f.branch?.enabled || branchList.length > 0) && (
           <div>
             <label className="block text-xs font-semibold mb-1.5" style={{color:'var(--text-muted)'}}>
               Branch {selectedBranches.length > 0 && <span style={{color:'var(--brand)', marginLeft:4}}>{selectedBranches.length} selected</span>}
@@ -3372,11 +3779,21 @@ function DataPanel({ auth }) {
             <button onClick={async () => {
               const { from: fr, to: to2 } = (dateFrom && dateTo) ? {from: dateFrom, to: dateTo} : getPeriodRange('mtd');
               const f2 = dmyToISO(fr), t2 = dmyToISO(to2);
+              const branchSqlFilter = activeBranchFilters.length
+                ? ` AND CAST(s.BranchId AS NVARCHAR(100)) IN (${activeBranchFilters.map(id => `'${String(id).replace(/'/g, "''")}'`).join(',')})`
+                : '';
+              const deptSqlFilter = dept
+                ? ` AND CAST(s.DepartmentShortName AS NVARCHAR(200)) = '${String(dept).replace(/'/g, "''")}'`
+                : '';
               const q = `Branch-wise summary from ${f2} to ${t2}. Use dbo.VwAISalesData. ` +
-                `JOIN with dbo.VwMstBranchEntry on BranchId. ` +
+                `Do not map Department with Branch. Keep them separate. ` +
+                `JOIN with dbo.VwMstBranchEntry on BranchId only for alias lookup. ` +
                 `WHERE CAST(InvoiceDt AS date) BETWEEN '${f2}' AND '${t2}'. ` +
-                `SELECT BranchAlias, SUM(SaleNetAmount) AS TotalSales, SUM(Quantity) AS TotalQty, SUM(SaleAmountBeforeTax) AS SalesBeforeTax, COUNT(DISTINCT InvoiceNo) AS InvoiceCount ` +
-                `GROUP BY BranchAlias ORDER BY TotalSales DESC.`;
+                `SELECT s.BranchId AS BranchId, MAX(b.BranchAlias) AS BranchAlias, ` +
+                `SUM(s.SaleNetAmount) AS TotalSales, SUM(s.Quantity) AS TotalQty, SUM(s.SaleAmountBeforeTax) AS SalesBeforeTax, COUNT(DISTINCT s.InvoiceNo) AS InvoiceCount ` +
+                `FROM dbo.VwAISalesData s LEFT JOIN dbo.VwMstBranchEntry b ON s.BranchId = b.BranchId ` +
+                `WHERE CAST(s.InvoiceDt AS date) BETWEEN '${f2}' AND '${t2}'${branchSqlFilter}${deptSqlFilter} ` +
+                `GROUP BY s.BranchId ORDER BY TotalSales DESC.`;
               setBranchMetrics('loading');
               try {
                 const resp = await apiFetch('/api/query/adaptive', { method:'POST', body:{ question:q, tableHint:'dbo.VwAISalesData' }, token: auth.token });
@@ -3386,13 +3803,33 @@ function DataPanel({ auth }) {
               Load Metrics
             </button>
           </div>
+          {branchMetricSummary && (
+            <div className="grid-2col">
+              <div className="card p-3">
+                <p className="text-[11px] uppercase tracking-wide" style={{color:'var(--text-muted)'}}>Branch ID by Sales</p>
+                <p className="text-base font-bold mt-1" style={{color:'var(--text-strong)'}}>{branchMetricSummary.salesLeader.id || '—'}</p>
+              </div>
+              <div className="card p-3">
+                <p className="text-[11px] uppercase tracking-wide" style={{color:'var(--text-muted)'}}>Branch ID Quantity</p>
+                <p className="text-base font-bold mt-1" style={{color:'var(--text-strong)'}}>{branchMetricSummary.qtyLeader.id || '—'}</p>
+              </div>
+              <div className="card p-3">
+                <p className="text-[11px] uppercase tracking-wide" style={{color:'var(--text-muted)'}}>Branch ID Sales Before</p>
+                <p className="text-base font-bold mt-1" style={{color:'var(--text-strong)'}}>{branchMetricSummary.beforeTaxLeader.id || '—'}</p>
+              </div>
+              <div className="card p-3">
+                <p className="text-[11px] uppercase tracking-wide" style={{color:'var(--text-muted)'}}>Net Sales Amount</p>
+                <p className="text-base font-bold mt-1" style={{color:'var(--brand)'}}>{fmtRupee(branchMetricSummary.netSales)}</p>
+              </div>
+            </div>
+          )}
           {branchMetrics === 'loading' && <div className="flex items-center gap-2"><Spinner size={14}/><span className="text-sm" style={{color:'var(--text-muted)'}}>Loading branch metrics…</span></div>}
           {Array.isArray(branchMetrics) && branchMetrics.length > 0 && (
             <div style={{overflowX:'auto'}}>
               <table style={{width:'100%', borderCollapse:'collapse', fontSize:12}}>
                 <thead>
                   <tr style={{background:'var(--surface2)'}}>
-                    {['Branch','Total Sales (L)','Quantity','Sales Before Tax (L)','Invoices'].map(h => (
+                    {['Branch ID','Branch','Total Sales (L)','Quantity','Sales Before Tax (L)','Invoices'].map(h => (
                       <th key={h} style={{padding:'8px 12px', textAlign:'left', fontWeight:700, color:'var(--text-muted)', borderBottom:'1px solid var(--border)', whiteSpace:'nowrap'}}>{h}</th>
                     ))}
                   </tr>
@@ -3403,9 +3840,11 @@ function DataPanel({ auth }) {
                     const qtyKey   = Object.keys(r).find(k => /qty|quantity/i.test(k));
                     const preKey   = Object.keys(r).find(k => /before|pretax|salebebefore/i.test(k));
                     const invKey   = Object.keys(r).find(k => /invoice.*count|count.*invoice|invoicecount/i.test(k));
+                    const idKey    = Object.keys(r).find(k => /branch.?id/i.test(k));
                     const nameKey  = Object.keys(r).find(k => /alias|name|branch/i.test(k) && !/id|amount|qty|count|sales/i.test(k));
                     return (
                       <tr key={i} style={{borderBottom:'1px solid var(--border)', background: i%2===0?'transparent':'var(--surface2)'}}>
+                        <td style={{padding:'7px 12px', fontWeight:700, color:'var(--text-strong)'}}>{idKey ? String(r[idKey]) : '—'}</td>
                         <td style={{padding:'7px 12px', fontWeight:600, color:'var(--text-strong)'}}>{nameKey ? String(r[nameKey]) : '—'}</td>
                         <td style={{padding:'7px 12px', color:'var(--brand)', fontWeight:700}}>{salesKey ? fmtRupee(r[salesKey]) : '—'}</td>
                         <td style={{padding:'7px 12px', color:'var(--text)'}}>{qtyKey ? Number(r[qtyKey]).toLocaleString('en-IN') : '—'}</td>
