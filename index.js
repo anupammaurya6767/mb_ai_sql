@@ -1,5 +1,7 @@
 require("dotenv").config({ quiet: true });
 const path = require("path");
+const { spawn } = require("child_process");
+const net = require("net");
 const fs = require("fs");
 const http = require("http");
 const express = require("express");
@@ -21,6 +23,7 @@ const {
   tagColumns,
 } = require("./ai-sql");
 const { runAgenticQuery } = require("./ai-agentic-query");
+const { initMCPClient } = require("./services/mcp-client");
 const { buildSchemaDocFromDb } = require(path.join(rootDir, "ai-schema-introspect"));
 const {
   getMirrorUrl,
@@ -172,6 +175,28 @@ function inferKeywordTableHints(question) {
   }
 
   return out;
+}
+
+/**
+ * Returns a short server-side date context string injected into agentic system prompts.
+ */
+function buildDateContext() {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const dateStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const days = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+  const months = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+  return (
+    `\n[SERVER DATE CONTEXT]\n` +
+    `Today: ${dateStr} (${days[now.getDay()]})\n` +
+    `Current month: ${months[now.getMonth()]} ${now.getFullYear()}\n` +
+    `Current financial year (Apr–Mar): FY${
+      now.getMonth() >= 3
+        ? `${String(now.getFullYear()).slice(-2)}-${String(now.getFullYear() + 1).slice(-2)}`
+        : `${String(now.getFullYear() - 1).slice(-2)}-${String(now.getFullYear()).slice(-2)}`
+    }\n` +
+    `Use GETDATE() in SQL for all dynamic date arithmetic — never hardcode dates.`
+  );
 }
 
 /**
@@ -531,7 +556,7 @@ app.get("/privacy", (_req, res) => {
   footer{margin-top:48px;padding-top:16px;border-top:1px solid #e2e8f0;font-size:13px;color:#94a3b8}
 </style></head><body>
 <h1>Privacy Policy</h1>
-<p class="updated">Last updated: April 2026</p>
+<p class="updated">Last updated: May 2026</p>
 
 <h2>1. What this add-on does</h2>
 <p>Smart ERP Connector is a Google Sheets Editor Add-on that connects your spreadsheet to your own ERP API server. It reads data from your server and writes it into your Google Sheet.</p>
@@ -541,19 +566,38 @@ app.get("/privacy", (_req, res) => {
 <ul>
   <li><strong>Your Google account email</strong> — used to identify you to your ERP server for role-based access control. Stored in Google Apps Script UserProperties, never sent to any third party.</li>
   <li><strong>Your ERP API URL and API key</strong> — stored in Google Apps Script UserProperties on your account. Never transmitted anywhere except to the ERP server URL you provide.</li>
-  <li><strong>Spreadsheet data</strong> — rows fetched from your ERP server are written directly into your Google Sheet. We do not store, copy or transmit this data anywhere else.</li>
+  <li><strong>Spreadsheet data</strong> — rows fetched from your ERP server are written directly into your Google Sheet. We do not store, copy, or transmit this data anywhere else.</li>
 </ul>
 
-<h2>3. Data we do NOT collect</h2>
+<h2>3. How we use Google user data</h2>
+<p>Data obtained through Google APIs — including your Google account email and Google Sheets access — is used solely to provide and improve the functionality of Smart ERP Connector. Specifically:</p>
+<ul>
+  <li>Your email is used only to authenticate your identity with your own ERP server</li>
+  <li>Sheets access is used only to write ERP data into your active spreadsheet</li>
+  <li>We do not use Google user data for advertising, marketing, analytics, or any purpose unrelated to the core features of this add-on</li>
+  <li>We do not sell, license, or share Google user data with any third party</li>
+</ul>
+
+<h2>4. Data protection mechanisms</h2>
+<p>We protect your data using the following mechanisms:</p>
+<ul>
+  <li>All data transmitted between the add-on and your ERP server is encrypted using HTTPS/TLS</li>
+  <li>Google OAuth tokens are managed entirely by Google's infrastructure and are never stored on our servers</li>
+  <li>Your Google email address is transmitted only to your own configured ERP API endpoint and is not retained by us</li>
+  <li>API keys and settings are stored in Google Apps Script UserProperties, which are scoped to your Google account and inaccessible to other users</li>
+  <li>Access to your data is restricted to your authenticated session only</li>
+</ul>
+
+<h2>5. Data we do NOT collect</h2>
 <p>We do not collect analytics, crash reports, usage telemetry, or any personally identifiable information beyond your Google email address. We do not sell or share any data with third parties.</p>
 
-<h2>4. Third-party services</h2>
+<h2>6. Third-party services</h2>
 <p>The add-on communicates exclusively with the ERP API server URL you configure. No other third-party services receive your data.</p>
 
-<h2>5. Data retention</h2>
+<h2>7. Data retention</h2>
 <p>Settings (API URL, key, email) are stored in Google Apps Script UserProperties and can be deleted at any time by uninstalling the add-on or clearing the settings via the setup wizard.</p>
 
-<h2>6. Contact</h2>
+<h2>8. Contact</h2>
 <p>For privacy questions contact: <a href="mailto:ashapersonal24@gmail.com">ashapersonal24@gmail.com</a></p>
 
 <footer>Smart ERP Connector &mdash; <a href="/support">Support</a></footer>
@@ -2365,6 +2409,22 @@ app.post("/api/admin/users", rbac.requireAdminApi, async (req, res) => {
 });
 
 /* ─────────────────────────────────────────────────────────────
+   GLOBAL JSON ERROR HANDLER
+   Ensures Express never sends HTML error pages to API clients.
+   ───────────────────────────────────────────────────────────── */
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  const status = typeof err.status === "number" ? err.status : (typeof err.statusCode === "number" ? err.statusCode : 500);
+  console.error("[express] unhandled error on", req.method, req.path, "→", err.message || err);
+  if (res.headersSent) return;
+  res.status(status).json({
+    error: err.code || "internal_error",
+    message: String(err.message || "An unexpected error occurred"),
+    path: req.path,
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────
    END DYNAMIC SCHEMA ENDPOINTS
    ───────────────────────────────────────────────────────────── */
 
@@ -2381,6 +2441,76 @@ process.on("beforeExit", (code) => {
   );
 });
 
+/** Child process MCP HTTP+SSE (dashboard agentic ↔ tools). Disabled with ERP_MCP_SPAWN_CHILD=0. */
+let erpMcpHttpChild = null;
+
+function tcpPeerListening(host, port, timeoutMs = 500) {
+  return new Promise((resolve) => {
+    const sock = net.createConnection({ host, port });
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      try {
+        sock.destroy();
+      } catch (_) {
+        //
+      }
+      resolve(ok);
+    };
+    sock.setTimeout(timeoutMs, () => finish(false));
+    sock.once("connect", () => finish(true));
+    sock.once("error", () => finish(false));
+  });
+}
+
+/**
+ * Spawn embedded MCP HTTP only if MCP_PORT is not already accepting TCP
+ * (avoids EADDRINUSE when you already run `npm run mcp:erp-http`).
+ */
+async function maybeSpawnErpMcpHttpProcess() {
+  if (
+    process.env.ERP_MCP_SPAWN_CHILD !== undefined &&
+    /^0|false|no$/i.test(String(process.env.ERP_MCP_SPAWN_CHILD).trim())
+  ) {
+    console.log("[mcp:http] Spawn skipped — ERP_MCP_SPAWN_CHILD is off (start MCP manually if needed)");
+    return;
+  }
+
+  const mcpHost = envTrim("MCP_HTTP_HOST") || "127.0.0.1";
+  const mcpPort = parseInt(String(process.env.MCP_PORT || "3001"), 10) || 3001;
+
+  const busy = await tcpPeerListening(mcpHost, mcpPort, 750);
+  if (busy) {
+    console.log(`[mcp:http] ${mcpHost}:${mcpPort} already in use — skipping embedded MCP spawn`);
+    return;
+  }
+
+  const script = path.join(rootDir, "mcp", "erp-database-server.js");
+  erpMcpHttpChild = spawn(process.execPath, [script, "--http"], {
+    cwd: rootDir,
+    env: { ...process.env },
+    stdio: "inherit",
+  });
+  erpMcpHttpChild.on("error", (err) => {
+    console.error("[mcp:http] MCP server spawn error:", err.message);
+  });
+}
+
+function killErpMcpChild() {
+  if (!erpMcpHttpChild || erpMcpHttpChild.killed) return;
+  try {
+    erpMcpHttpChild.kill("SIGTERM");
+  } catch (_) {
+    //
+  }
+  erpMcpHttpChild = null;
+}
+
+process.once("SIGINT", killErpMcpChild);
+process.once("SIGTERM", killErpMcpChild);
+process.once("exit", killErpMcpChild);
+
 const server = http.createServer(app);
 
 server.on("error", (err) => {
@@ -2396,6 +2526,14 @@ server.on("error", (err) => {
     process.exit(1);
   }
 
+  await maybeSpawnErpMcpHttpProcess();
+  try {
+    await initMCPClient();
+  } catch (err) {
+    console.error("[mcp:http] MCP Client failed to connect:", err.message || err);
+    console.warn("[mcp:http] Agentic queries will use in-process tools until MCP HTTP is reachable");
+  }
+
   server.listen(port, "0.0.0.0", () => {
     server.ref();
     console.log(`ERP API listening on http://0.0.0.0:${port} (pid ${process.pid})`);
@@ -2404,6 +2542,7 @@ server.on("error", (err) => {
       port,
       port
     );
+
     if (rbac.rbacEnabled()) {
       try {
         const cfg = rbac.loadUsersConfigFresh();

@@ -1,17 +1,12 @@
 /**
- * ERP SQL Server — Model Context Protocol (stdio) server.
+ * ERP SQL Server — Model Context Protocol.
  *
- * Exposes the same read-only tools as ai-agentic-query.js so any MCP client
- * (Cursor IDE, Claude Desktop, etc.) can discover dbo views, inspect columns,
- * and run SELECT queries with the same safety rules as the dashboard agentic path.
+ * Modes:
+ *   - stdio (default): Cursor / Claude Desktop spawn this process — no CLI flags.
+ *   - HTTP+SSE (--http): Express on MCP_PORT / MCP_SSE_PATH for the dashboard API MCP client.
  *
- * Wire in Cursor: Settings → MCP → add server:
- *   Command: node
- *   Args:    <absolute-path-to>/mcp/erp-database-server.js
- *   Env:     inherit or set DB_* / DB_ENCRYPT from your .env (this file loads ../.env).
- *
- * Usage (manual test):  npm run mcp:erp-db
- * (stdio mode — do not run interactively; MCP host spawns this process.)
+ * Wire Cursor: Command `node`, arg `path/to/mcp/erp-database-server.js` (no --http).
+ * Dashboard: spawned by index.js as `node mcp/erp-database-server.js --http`
  */
 "use strict";
 
@@ -21,10 +16,13 @@ require("dotenv").config({
 });
 
 const path = require("path");
+const http = require("http");
 const sql = require("mssql");
 const z = require("zod");
 const { McpServer } = require("@modelcontextprotocol/sdk/server/mcp.js");
 const { StdioServerTransport } = require("@modelcontextprotocol/sdk/server/stdio.js");
+const { SSEServerTransport } = require("@modelcontextprotocol/sdk/server/sse.js");
+const { createMcpExpressApp } = require("@modelcontextprotocol/sdk/server/express.js");
 const { dispatchAgenticTool } = require(path.join(__dirname, "..", "services", "agentic-db-tools.js"));
 
 function envTrim(key) {
@@ -75,12 +73,10 @@ function jsonResult(obj) {
   return { content: [{ type: "text", text: JSON.stringify(obj, null, 2) }] };
 }
 
-async function main() {
-  const mcpServer = new McpServer({
-    name: "erp-sql-database",
-    version: "1.0.0",
-  });
-
+/**
+ * Registers the five ERP read-only tools on an McpServer instance.
+ */
+function registerErpTools(mcpServer) {
   mcpServer.registerTool(
     "find_views_for_question",
     {
@@ -164,12 +160,106 @@ async function main() {
       return jsonResult(out);
     }
   );
-
-  const transport = new StdioServerTransport();
-  await mcpServer.connect(transport);
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+function createConfiguredMcpServer() {
+  const mcpServer = new McpServer({
+    name: "erp-sql-database",
+    version: "1.0.0",
+  });
+  registerErpTools(mcpServer);
+  return mcpServer;
+}
+
+async function runStdio() {
+  const server = createConfiguredMcpServer();
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+}
+
+function runHttp() {
+  const port = parseInt(String(process.env.MCP_PORT || "3001"), 10) || 3001;
+  const host = envTrim("MCP_HTTP_HOST") || "127.0.0.1";
+  const ssePath = "/mcp";
+  const postPath = "/messages";
+
+  const app = createMcpExpressApp({
+    host: host === "0.0.0.0" ? "0.0.0.0" : "127.0.0.1",
+  });
+
+  const transports = {};
+
+  app.get(ssePath, async (req, res) => {
+    try {
+      const transport = new SSEServerTransport(postPath, res);
+      const sessionId = transport.sessionId;
+      transports[String(sessionId)] = transport;
+
+      transport.onclose = () => {
+        delete transports[String(sessionId)];
+      };
+
+      const server = createConfiguredMcpServer();
+      await server.connect(transport);
+    } catch (err) {
+      console.error("[mcp:http] SSE error:", err.message);
+      if (!res.headersSent) res.status(500).send("Error establishing MCP SSE stream");
+    }
+  });
+
+  app.post(postPath, async (req, res) => {
+    const sessionId = req.query.sessionId;
+    if (!sessionId || !transports[String(sessionId)]) {
+      res.status(400).send("Missing or stale session");
+      return;
+    }
+    try {
+      await transports[String(sessionId)].handlePostMessage(req, res, req.body);
+    } catch (err) {
+      console.error("[mcp:http] POST error:", err.message);
+      if (!res.headersSent) res.status(500).send("Error handling MCP message");
+    }
+  });
+
+  const listener = http.createServer(app).listen(port, host, () => {
+    console.log(
+      `[mcp:http] MCP HTTP server listening on http://${host}:${port}${ssePath} (SSE POST target: ${postPath})`
+    );
+  });
+
+  listener.on("error", (err) => {
+    console.error("[mcp:http] listen error:", err);
+    process.exit(1);
+  });
+
+  process.on("SIGINT", async () => {
+    for (const id of Object.keys(transports)) {
+      try {
+        await transports[id].close();
+      } catch {
+        //
+      }
+    }
+    listener.close(() => process.exit(0));
+  });
+}
+
+async function main() {
+  const useHttp =
+    process.argv.includes("--http") ||
+    /^1|true|yes$/i.test(String(process.env.ERP_MCP_HTTP || ""));
+  const useStdioExplicit = process.argv.includes("--stdio");
+
+  if (useHttp && !useStdioExplicit) {
+    runHttp();
+    return;
+  }
+  await runStdio();
+}
+
+if (require.main === module) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

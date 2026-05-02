@@ -476,7 +476,12 @@ const { useState, useEffect, useRef, useCallback, useMemo } = React;
 /* ═══════════════════════════════════════════════
    CONFIGURATION
 ═══════════════════════════════════════════════ */
-const DEFAULT_API = "https://mb-ai-sql-v8wk.onrender.com";
+/** When dashboard is opened from localhost, default API is same-origin (not legacy Render deploy). Override in Settings anytime. */
+const DEFAULT_API =
+  typeof window !== "undefined" &&
+  (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")
+    ? `${window.location.protocol}//${window.location.host}`
+    : "https://mb-ai-sql-v8wk.onrender.com";
 function getApiBase() { return (localStorage.getItem("erp_api_base") || DEFAULT_API).replace(/\/+$/, ""); }
 function getApiKey()  { return String(localStorage.getItem("erp_api_key") || "").trim(); }
 
@@ -705,7 +710,14 @@ async function apiFetch(path, { method = "GET", body, token, signal } = {}) {
   if (body) opts.body = JSON.stringify(body);
   if (signal) opts.signal = signal;
   const res = await fetch(base + path, opts);
-  const data = await res.json().catch(() => ({ message: "Non-JSON response" }));
+  let data;
+  try {
+    data = await res.json();
+  } catch (_) {
+    const text = await res.text().catch(() => "");
+    const preview = text.slice(0, 300).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    data = { message: preview ? `Server error: ${preview}` : `HTTP ${res.status} (non-JSON response)` };
+  }
   if (!res.ok) throw Object.assign(new Error(data.message || `HTTP ${res.status}`), { status: res.status, data });
   return data;
 }
@@ -2832,6 +2844,7 @@ function AIQueryPanel({ auth, initialContext }) {
   const [history, setHistory]         = useState(() => { try { return JSON.parse(localStorage.getItem("erp_ai_history") || "[]"); } catch { return []; } });
   const [queryFromDate, setQueryFromDate] = useState("");
   const [queryToDate, setQueryToDate] = useState("");
+  const [queryMode, setQueryMode] = useState(() => localStorage.getItem("erp_ai_mode") || "accurate");
   /* Sales dashboard (intent) UI */
   const [sdDrill, setSdDrill] = useState({});
   const [sdBarAxis, setSdBarAxis] = useState("vertical");
@@ -3023,12 +3036,35 @@ function AIQueryPanel({ auth, initialContext }) {
       const th = tableHintOverride || context?.table;
       if (th) body.tableHint = th;
       if (totals) body.includeTotals = true;
-      const data = await apiFetch("/api/query/adaptive-v2", {
-        method: "POST",
-        token: auth.token,
-        body,
-        signal: abortCtl ? abortCtl.signal : undefined,
-      });
+      // Pass picker dates as structured fields so the agentic engine gets them as userDateRange
+      if (queryFromDate) body.fromDate = queryFromDate;
+      if (queryToDate)   body.toDate   = queryToDate;
+
+      let data;
+      if (queryMode === "accurate") {
+        // Agentic mode: AI calls DB tools to discover schema live, then writes + runs SQL
+        data = await apiFetch("/api/query/agentic", {
+          method: "POST",
+          token: auth.token,
+          body,
+          signal: abortCtl ? abortCtl.signal : undefined,
+        });
+        // Normalise agentic response shape → standard result shape
+        if (data && !data.summary && data.answer) data.summary = data.answer;
+        if (data?.turnsUsed) {
+          data._agenticTurns = data.turnsUsed;
+          data._agenticTools = Array.isArray(data.toolCalls) ? data.toolCalls : [];
+        }
+      } else {
+        // Fast mode: existing 3-shot pipeline
+        data = await apiFetch("/api/query/adaptive", {
+          method: "POST",
+          token: auth.token,
+          body,
+          signal: abortCtl ? abortCtl.signal : undefined,
+        });
+      }
+
       if (data?.clarificationNeeded) {
         setError(data.clarificationQuestion || "I need more details to answer that query.");
         return;
@@ -3098,6 +3134,28 @@ function AIQueryPanel({ auth, initialContext }) {
           rows={3} placeholder="e.g. Top 10 products by total sales this month…"
           className="input-base resize-none font-mono text-sm leading-relaxed" />
 
+        {/* Mode toggle: Fast (3-shot pipeline) vs Accurate (agentic live-schema) */}
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-semibold text-slate-500">Mode:</span>
+          <div className="flex items-center rounded-lg border border-slate-200 p-0.5 bg-slate-50 text-xs font-semibold">
+            <button
+              onClick={() => { setQueryMode("fast"); localStorage.setItem("erp_ai_mode","fast"); }}
+              className={`px-3 py-1 rounded transition-all ${queryMode==="fast" ? "bg-indigo-600 text-white shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+              title="Fast: 3-shot pipeline, ~3-5s">
+              ⚡ Fast
+            </button>
+            <button
+              onClick={() => { setQueryMode("accurate"); localStorage.setItem("erp_ai_mode","accurate"); }}
+              className={`px-3 py-1 rounded transition-all ${queryMode==="accurate" ? "bg-indigo-600 text-white shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+              title="Accurate: AI discovers your live schema before writing SQL, ~10-20s">
+              🎯 Accurate
+            </button>
+          </div>
+          <span className="text-xs text-slate-400">
+            {queryMode === "accurate" ? "AI explores live schema — more accurate, slower" : "Fast 3-shot pipeline"}
+          </span>
+        </div>
+
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold text-slate-500">From</span>
@@ -3122,7 +3180,7 @@ function AIQueryPanel({ auth, initialContext }) {
             Add totals row
           </label>
           <button onClick={() => run()} disabled={loading} className="btn-primary justify-center sm:justify-start">
-            {loading ? <><Spinner size={14} color="white"/>{AI_PROGRESS_STEPS[aiProgress.step]?.label || "Running…"}</> : "✨ Ask AI"}
+            {loading ? <><Spinner size={14} color="white"/>{AI_PROGRESS_STEPS[aiProgress.step]?.label || "Running…"}</> : (queryMode === "accurate" ? "🎯 Ask AI" : "✨ Ask AI")}
           </button>
         </div>
       </div>
@@ -3430,6 +3488,37 @@ function AIQueryPanel({ auth, initialContext }) {
           {result.contractRetried && (
             <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
               <span>✅ Output contract enforced — query was auto-regenerated to match the expected format.</span>
+            </div>
+          )}
+
+          {/* ── Agentic provenance badge ───────────────────────────────── */}
+          {result._agenticTurns && (
+            <div style={{
+              display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8,
+              padding: '7px 12px', borderRadius: 10,
+              background: '#f0fdf4', border: '1px solid #86efac',
+            }}>
+              <span style={{ fontSize: 13 }}>🤖</span>
+              <span style={{ fontSize: 11, fontWeight: 700, color: '#15803d', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                Agentic Mode
+              </span>
+              <span style={{ fontSize: 11, color: '#64748b' }}>
+                — AI explored your live schema in {result._agenticTurns} turn{result._agenticTurns !== 1 ? 's' : ''}
+              </span>
+              {result._agenticTools && result._agenticTools.length > 0 && (() => {
+                const toolCounts = result._agenticTools.reduce((acc, t) => {
+                  const name = (t.name || t.function?.name || t).replace(/_/g, ' ');
+                  acc[name] = (acc[name] || 0) + 1;
+                  return acc;
+                }, {});
+                return (
+                  <span style={{ marginLeft: 'auto', fontSize: 11, color: '#15803d', fontWeight: 600 }}>
+                    {Object.entries(toolCounts).map(([name, count]) =>
+                      count > 1 ? `${name} ×${count}` : name
+                    ).join(' · ')}
+                  </span>
+                );
+              })()}
             </div>
           )}
 

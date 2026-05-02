@@ -12,7 +12,8 @@
     "export:registry-schema": "node scripts/export-registry-schema.js --out metadata/schema-registry-columns.json",
     "export:all-data": "node scripts/export-all-data.js",
     "test:decompose": "node scripts/test-query-decomposer.js",
-    "mcp:erp-db": "node mcp/erp-database-server.js"
+    "mcp:erp-db": "node mcp/erp-database-server.js",
+    "mcp:erp-http": "node mcp/erp-database-server.js --http"
   },
   "engines": {
     "node": ">=18"

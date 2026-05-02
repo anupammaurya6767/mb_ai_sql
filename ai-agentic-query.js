@@ -1,17 +1,16 @@
 /**
  * ai-agentic-query.js
  *
- * Agentic SQL engine: OpenAI uses function-calling to DISCOVER the schema
- * from the live database before writing any SQL.
- *
- * MCP parity: mcp/erp-database-server.js exposes the same tools over stdio
- * so Cursor / Claude Desktop can query the ERP DB directly.
+ * Dashboard agentic flow: OpenAI function-calling with tools served over MCP HTTP+SSE,
+ * falling back to in-process dispatchAgenticTool if MCP is unreachable.
  */
 "use strict";
 
 const OpenAI = require("openai");
 const { dispatchAgenticTool } = require("./services/agentic-db-tools");
+const { getMCPTools, callMCPTool, runMCPExclusive } = require("./services/mcp-client");
 
+/** If tools/list fails at startup — keep names aligned with MCP server + OpenAI compatibility. */
 const AGENTIC_TOOLS = [
   {
     type: "function",
@@ -23,9 +22,10 @@ const AGENTIC_TOOLS = [
       parameters: {
         type: "object",
         properties: {
-          question: {
+          question: { type: "string", description: "The user question in plain English" },
+          prefer_view: {
             type: "string",
-            description: "The user question in plain English",
+            description: "Optional dbo view name hint — usually omitted; injected from dashboard context.",
           },
         },
         required: ["question"],
@@ -38,8 +38,7 @@ const AGENTIC_TOOLS = [
       name: "get_view_columns",
       description:
         "Get EXACT column names and data types for one or more views. " +
-        "ALWAYS call this before writing any SQL — never guess column names. " +
-        "When passing multiple views, the response also includes common columns that are safe join keys.",
+        "ALWAYS call this before writing any SQL — never guess column names.",
       parameters: {
         type: "object",
         properties: {
@@ -58,13 +57,12 @@ const AGENTIC_TOOLS = [
     function: {
       name: "get_sample_rows",
       description:
-        "Get a few sample rows from a view to understand actual data format and values. " +
-        "Useful for checking date formats, branch names, category labels, etc.",
+        "Get a few sample rows from a view to understand actual data format and values.",
       parameters: {
         type: "object",
         properties: {
           view_name: { type: "string" },
-          limit: { type: "number", description: "Max rows to return (default 5, max 20)" },
+          limit: { type: "number", description: "Max rows (default 5, max 20)" },
         },
         required: ["view_name"],
       },
@@ -75,15 +73,13 @@ const AGENTIC_TOOLS = [
     function: {
       name: "get_distinct_values",
       description:
-        "Get distinct values for a specific column in a view. " +
-        "Use before filtering on branch/supplier/category names to avoid WHERE mismatches. " +
-        "Example: call before WHERE BranchAlias = '?' to find the actual branch name string.",
+        "Get distinct values for a specific column — use before string filters.",
       parameters: {
         type: "object",
         properties: {
           view_name: { type: "string" },
           column_name: { type: "string" },
-          limit: { type: "number", description: "Max distinct values (default 50, max 200)" },
+          limit: { type: "number", description: "Max distinct (default 50, max 200)" },
         },
         required: ["view_name", "column_name"],
       },
@@ -94,20 +90,12 @@ const AGENTIC_TOOLS = [
     function: {
       name: "run_select",
       description:
-        "Execute a T-SQL SELECT query against the database and return results as JSON. " +
-        "Only SELECT is allowed. Returns up to 1000 rows. " +
-        "If this fails with an invalid column error, call get_view_columns again and rewrite the query.",
+        "Execute T-SQL SELECT. Only SELECT. If invalid column errors, inspect schema and retry.",
       parameters: {
         type: "object",
         properties: {
-          sql: {
-            type: "string",
-            description: "Valid T-SQL SELECT statement (no semicolons at end, no comments)",
-          },
-          description: {
-            type: "string",
-            description: "One-sentence description of what this query computes",
-          },
+          sql: { type: "string", description: "T-SQL SELECT; no trailing semicolon" },
+          description: { type: "string", description: "Brief description of the query purpose" },
         },
         required: ["sql"],
       },
@@ -131,10 +119,60 @@ function buildUserDateRangeBlock(range) {
   return lines.join("\n");
 }
 
+function tableHintToPreferView(th) {
+  if (!th) return undefined;
+  const s = String(th).replace(/\[|\]/g, "").replace(/^dbo\./i, "").trim();
+  return s || undefined;
+}
+
+function enrichToolArgs(toolName, rawArgs, { tableHint, question }) {
+  const out = { ...(rawArgs || {}) };
+  if (toolName === "find_views_for_question") {
+    const pv = tableHintToPreferView(tableHint);
+    if (pv) out.prefer_view = pv;
+    if (!out.question && question) out.question = question;
+  }
+  return out;
+}
+
+/** True when MCP transport is unavailable OR timed out — fallback to dispatchAgenticTool. */
+function shouldFallbackConnectError(err) {
+  const chunks = [];
+  let e = err;
+  let depth = 0;
+  while (e && depth++ < 8) {
+    if (typeof e.code === "string") chunks.push(e.code);
+    if (typeof e.code === "number") chunks.push(String(e.code));
+    if (e.message) chunks.push(e.message);
+    e = e.cause;
+  }
+  const text = chunks.join(" ").toLowerCase();
+  return (
+    text.includes("econnrefused") ||
+    text.includes("not connected") ||
+    text.includes("fetch failed") ||
+    text.includes("connection closed") ||
+    text.includes("econnreset") ||
+    text.includes("epipe") ||
+    text.includes("efatal") ||
+    text.includes("network") ||
+    text.includes("session not found") ||
+    text.includes("missing or stale session") ||
+    text.includes("timed out") ||        // MCP -32001 request timeout
+    text.includes("request timed out") ||
+    text.includes("-32001") ||
+    text.includes("timeout")
+  );
+}
+
 /**
- * @param {{ apiKey: string, model?: string, question: string, pool: object, dateContext?: string, userDateRange?: { from?: string, to?: string }, tableHint?: string }} opts
+ * @param {{ apiKey: string, model?: string, question: string, pool?: object, dateContext?: string, userDateRange?: { from?: string, to?: string }, tableHint?: string }} opts
  */
-async function runAgenticQuery({
+async function runAgenticQuery(opts) {
+  return runMCPExclusive(() => internalRun(opts));
+}
+
+async function internalRun({
   apiKey,
   model,
   question,
@@ -145,7 +183,6 @@ async function runAgenticQuery({
 }) {
   const openai = new OpenAI({ apiKey });
   const mdl = model || "gpt-4o-mini";
-
   const tableHint = tableHintOpt && String(tableHintOpt).trim() ? String(tableHintOpt).trim() : "";
 
   const hintPrefix = tableHint
@@ -153,7 +190,6 @@ async function runAgenticQuery({
     : "";
 
   const userDateBlock = buildUserDateRangeBlock(userDateRange || {});
-
   const systemPrompt = `You are a retail fashion ERP business analytics assistant.
 Answer the user's question by querying a Microsoft SQL Server database using the tools provided.
 
@@ -185,6 +221,14 @@ Answer the user's question by querying a Microsoft SQL Server database using the
 ${userDateBlock}
 ${dateContext || ""}`;
 
+  let toolsOpenAI;
+  try {
+    toolsOpenAI = await getMCPTools();
+  } catch (listErr) {
+    console.warn("[agentic] MCP tool list unavailable, using local schemas:", listErr.message);
+    toolsOpenAI = AGENTIC_TOOLS;
+  }
+
   const messages = [
     { role: "system", content: systemPrompt },
     { role: "user", content: hintPrefix + String(question || "").trim() },
@@ -200,7 +244,7 @@ ${dateContext || ""}`;
     const response = await openai.chat.completions.create({
       model: mdl,
       temperature: 0,
-      tools: AGENTIC_TOOLS,
+      tools: toolsOpenAI,
       tool_choice: "auto",
       messages,
       max_tokens: 1400,
@@ -223,13 +267,33 @@ ${dateContext || ""}`;
         toolArgs = {};
       }
 
-      console.log(`[agentic] turn=${turn} tool=${toolName}`, JSON.stringify(toolArgs).slice(0, 150));
+      const enriched = enrichToolArgs(toolName, toolArgs, { tableHint, question });
+
+      console.log("[MCP] Calling tool:", toolName, JSON.stringify(enriched).slice(0, 160));
 
       let toolResult;
       try {
-        if (toolName === "run_select" && toolArgs.sql) generatedSQL = toolArgs.sql;
+        if (toolName === "run_select" && enriched.sql) generatedSQL = enriched.sql;
 
-        toolResult = await dispatchAgenticTool(pool, toolName, toolArgs, question, tableHint);
+        if (toolName === "run_select" && pool) {
+          // Always execute SQL in-process — MCP transport is unreliable for long-running queries
+          // (orphan MCP server from previous run may have stale connections / short timeouts).
+          console.log("[agentic] run_select → in-process (direct pool)");
+          toolResult = await dispatchAgenticTool(pool, toolName, enriched, question, "");
+        } else {
+          try {
+            const parsed = await callMCPTool(toolName, enriched);
+            toolResult =
+              typeof parsed === "object" && parsed !== null ? parsed : { _raw_text: parsed };
+          } catch (mcpErr) {
+            if (pool && shouldFallbackConnectError(mcpErr)) {
+              console.warn("[agentic] MCP unavailable, falling back to in-process tools:", mcpErr.message);
+              toolResult = await dispatchAgenticTool(pool, toolName, enriched, question, "");
+            } else {
+              throw mcpErr;
+            }
+          }
+        }
 
         if (toolName === "run_select" && !toolResult.error && Array.isArray(toolResult.data)) {
           finalData = toolResult.data;
@@ -239,12 +303,12 @@ ${dateContext || ""}`;
         toolResult = {
           error: `Tool execution error: ${toolErr.message}`,
           ...(toolName === "run_select"
-            ? { hint: "Call get_view_columns to verify column names and rewrite the query." }
+            ? { hint: "Query failed. Try adding TOP 50, narrowing the date range to a single week, or using a simpler aggregation." }
             : {}),
         };
       }
 
-      toolCallLog.push({ tool: toolName, args: toolArgs, result: toolResult });
+      toolCallLog.push({ tool: toolName, args: enriched, result: toolResult });
 
       messages.push({
         role: "tool",

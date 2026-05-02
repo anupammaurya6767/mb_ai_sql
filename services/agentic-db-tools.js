@@ -190,7 +190,11 @@ async function dispatchAgenticTool(pool, toolName, args, fallbackQuestion, prefe
   const a = args || {};
   switch (toolName) {
     case "find_views_for_question":
-      return toolFindViewsForQuestion(pool, a.question || fallbackQuestion || "", preferViewHint || "");
+      return toolFindViewsForQuestion(
+        pool,
+        a.question || fallbackQuestion || "",
+        a.prefer_view || preferViewHint || ""
+      );
     case "get_view_columns":
       return toolGetViewColumns(pool, Array.isArray(a.view_names) ? a.view_names : []);
     case "get_sample_rows":
