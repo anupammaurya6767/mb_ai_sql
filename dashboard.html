@@ -689,7 +689,13 @@ function clearAuth()  { localStorage.removeItem(AUTH_KEY); }
 /* ═══════════════════════════════════════════════
    API HELPER
 ═══════════════════════════════════════════════ */
-async function apiFetch(path, { method = "GET", body, token } = {}) {
+/** Adaptive AI path (NL → LLM → validate → DB) can exceed 90s on slow models or repairs; keep client in sync with hosting limits. */
+const AI_QUERY_CLIENT_TIMEOUT_MS = Math.min(
+  600000,
+  Math.max(120000, parseInt(String(typeof localStorage !== "undefined" ? localStorage.getItem("erp_ai_timeout_ms") : ""), 10) || 180000)
+);
+
+async function apiFetch(path, { method = "GET", body, token, signal } = {}) {
   const base = getApiBase();
   const headers = { "Content-Type": "application/json", "ngrok-skip-browser-warning": "true" };
   if (token) headers["Authorization"] = `Bearer ${token}`;
@@ -697,6 +703,7 @@ async function apiFetch(path, { method = "GET", body, token } = {}) {
   if (k) headers["X-API-Key"] = k;
   const opts = { method, headers };
   if (body) opts.body = JSON.stringify(body);
+  if (signal) opts.signal = signal;
   const res = await fetch(base + path, opts);
   const data = await res.json().catch(() => ({ message: "Non-JSON response" }));
   if (!res.ok) throw Object.assign(new Error(data.message || `HTTP ${res.status}`), { status: res.status, data });
@@ -712,7 +719,7 @@ function isSaleValueKey(key = '') {
   const k = String(key || '').toLowerCase();
   return (
     /(sale|salenetamount|totalsales|salesamount|salesbeforetax|revenue|netamount|amount|value|purchase|totalpurchase|puramount|cost|amt|ordervalue|avgordervalue)/.test(k) &&
-    !/(qty|quantity|count|id|code|rate|price|mrp|tax|discount|invoicecount|customercount)/.test(k)
+    !/(qty|quantity|count|id|code|rate|price|mrp|tax|discount|invoicecount|customercount|creditlimit|credit|limit|pct|percent|pincode|zip|ratio|billcount|invoicecount|stockqty|purqty|slsqty)/.test(k)
   );
 }
 
@@ -2847,7 +2854,7 @@ function AIQueryPanel({ auth, initialContext }) {
       for (let i = AI_PROGRESS_STEPS.length - 1; i >= 0; i--) {
         if (elapsed >= AI_PROGRESS_STEPS[i].atMs) { step = i; break; }
       }
-      const pct = Math.min(92, Math.max(8, Math.floor(8 + (elapsed / 14000) * 84)));
+      const pct = Math.min(92, Math.max(8, Math.floor(8 + (elapsed / 55000) * 84)));
       setAiProgress(prev => (prev.step === step && prev.pct === pct ? prev : { ...prev, step, pct }));
     }, 220);
     return () => clearInterval(t);
@@ -2870,15 +2877,31 @@ function AIQueryPanel({ auth, initialContext }) {
     if (!q) { setError("Enter a question first."); return; }
     setAiProgress({ step: 0, pct: 8, startedAt: Date.now() });
     setLoading(true); setError(""); setResult(null); setConversation([]);
-    let _timeoutId = null;
-    _timeoutId = setTimeout(() => {
-      setLoading(false);
-      setError('Query timed out after 45s. Try a more specific question or a shorter date range.');
-    }, 45000);
+    const abortCtl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const _timeoutId = abortCtl
+      ? setTimeout(() => abortCtl.abort(), AI_QUERY_CLIENT_TIMEOUT_MS)
+      : null;
+
+    function augmentQuestionWithPickerDates(qStr) {
+      const q0 = String(qStr || "").trim();
+      if (!q0) return q0;
+      if (parseFromToDateRange(q0)) return q0;
+      const from = normalizeDateToDMY(queryFromDate);
+      const to = normalizeDateToDMY(queryToDate);
+      if (!from || !to) return q0;
+      return (
+        `${q0} Limit results to transaction dates from ${from} through ${to} inclusive ` +
+        `(dd.mm.yyyy; use InvoiceDt on dbo.VwAISalesData or the date column listed for the chosen view).`
+      );
+    }
+
+    const qForApi = augmentQuestionWithPickerDates(q);
+
     try {
+      const sig = abortCtl ? abortCtl.signal : undefined;
       const salesIntent = detectSalesDashboardIntent(q);
       if (salesIntent) {
-        const cfg = await apiFetch("/api/connector-config", { token: auth.token });
+        const cfg = await apiFetch("/api/connector-config", { token: auth.token, signal: sig });
         const salesDataset = (cfg?.datasets || []).find(d =>
           /sales|invoice|vwai/i.test(d.key) || /sales|invoice/i.test(d.objectName)
         ) || cfg?.datasets?.[0];
@@ -2894,7 +2917,7 @@ function AIQueryPanel({ auth, initialContext }) {
         const params = new URLSearchParams({ limit: '5000', from: range.from, to: range.to });
         const flatPromise = apiFetch(
           `/api/dataset/${encodeURIComponent(salesDataset.key)}?${params}`,
-          { token: auth.token }
+          { token: auth.token, signal: sig }
         ).then(d => Array.isArray(d) ? d : []).catch(() => []);
 
         const branchQ = buildAIGroupQuestion('branch', range.from, range.to);
@@ -2902,6 +2925,7 @@ function AIQueryPanel({ auth, initialContext }) {
           method: 'POST',
           body: { question: branchQ, tableHint: 'dbo.VwAISalesData' },
           token: auth.token,
+          signal: sig,
         }).then(resp => Array.isArray(resp?.data) ? resp.data : Array.isArray(resp) ? resp : [])
           .catch(() => []);
 
@@ -2910,6 +2934,7 @@ function AIQueryPanel({ auth, initialContext }) {
           method: 'POST',
           body: { question: deptQ, tableHint: 'dbo.VwAISalesData' },
           token: auth.token,
+          signal: sig,
         }).then(resp => Array.isArray(resp?.data) ? resp.data : Array.isArray(resp) ? resp : [])
           .catch(() => []);
 
@@ -2918,6 +2943,7 @@ function AIQueryPanel({ auth, initialContext }) {
           method: 'POST',
           body: { question: catQ, tableHint: 'dbo.VwAISalesData' },
           token: auth.token,
+          signal: sig,
         }).then(resp => Array.isArray(resp?.data) ? resp.data : Array.isArray(resp) ? resp : [])
           .catch(() => []);
 
@@ -2927,6 +2953,7 @@ function AIQueryPanel({ auth, initialContext }) {
           method: 'POST',
           body: { question: buildAIGroupQuestion(trendKey, range.from, range.to), tableHint: 'dbo.VwAISalesData' },
           token: auth.token,
+          signal: sig,
         }).then(resp => Array.isArray(resp?.data) ? resp.data : Array.isArray(resp) ? resp : [])
           .catch(() => []) : Promise.resolve([]);
 
@@ -2934,6 +2961,7 @@ function AIQueryPanel({ auth, initialContext }) {
           method: 'POST',
           body: { question: buildAIGroupQuestion('kpi_total', range.from, range.to), tableHint: 'dbo.VwAISalesData' },
           token: auth.token,
+          signal: sig,
         }).then(resp => Array.isArray(resp?.data) ? resp.data : Array.isArray(resp) ? resp : [])
           .catch(() => []);
 
@@ -2991,14 +3019,33 @@ function AIQueryPanel({ auth, initialContext }) {
         return;
       }
 
-      const body = { question: q };
+      const body = { question: qForApi };
       const th = tableHintOverride || context?.table;
       if (th) body.tableHint = th;
       if (totals) body.includeTotals = true;
-      const data = await apiFetch("/api/query/adaptive", { method: "POST", token: auth.token, body });
+      const data = await apiFetch("/api/query/adaptive-v2", {
+        method: "POST",
+        token: auth.token,
+        body,
+        signal: abortCtl ? abortCtl.signal : undefined,
+      });
+      if (data?.clarificationNeeded) {
+        setError(data.clarificationQuestion || "I need more details to answer that query.");
+        return;
+      }
       setResult({ ...data, _question: q, _ts: Date.now() });
       addHistory(q);
-    } catch (err) { setError(err.message); }
+    } catch (err) {
+      const name = err && err.name;
+      if (name === "AbortError") {
+        setError(
+          `Query timed out after ${Math.round(AI_QUERY_CLIENT_TIMEOUT_MS / 1000)}s. ` +
+            "Try a shorter date range, a more specific question, or retry if the server was busy."
+        );
+      } else {
+        setError(err.message);
+      }
+    }
     finally {
       if (_timeoutId) clearTimeout(_timeoutId);
       setAiProgress(prev => ({ ...prev, pct: 100 }));

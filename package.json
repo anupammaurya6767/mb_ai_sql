@@ -9,12 +9,16 @@
     "dev": "node index.js",
     "mirror-sync": "node mirror-sync.js",
     "test:db": "node scripts/test-db-connection.js",
-    "export:all-data": "node scripts/export-all-data.js"
+    "export:registry-schema": "node scripts/export-registry-schema.js --out metadata/schema-registry-columns.json",
+    "export:all-data": "node scripts/export-all-data.js",
+    "test:decompose": "node scripts/test-query-decomposer.js",
+    "mcp:erp-db": "node mcp/erp-database-server.js"
   },
   "engines": {
     "node": ">=18"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0",
     "cors": "^2.8.6",
     "dotenv": "^17.3.1",
     "express": "^5.2.1",

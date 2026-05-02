@@ -7,6 +7,17 @@ CHECKLIST*.md
 FEATURE_CHECKLIST.md
 *.zip
 
+# Large local DB exports — do not commit (breaks GitHub push)
+exports_py/
+**/*.jsonl
+
+# INFORMATION_SCHEMA snapshot (environment-specific — regenerate: npm run export:registry-schema)
+metadata/schema-registry-columns.json
+
+# Runtime / local logs
+logs/
+query-history.json
+
 # Dependencies & secrets
 node_modules/
 .env

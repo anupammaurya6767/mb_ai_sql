@@ -20,6 +20,7 @@ const {
   validateResultContract,
   tagColumns,
 } = require("./ai-sql");
+const { runAgenticQuery } = require("./ai-agentic-query");
 const { buildSchemaDocFromDb } = require(path.join(rootDir, "ai-schema-introspect"));
 const {
   getMirrorUrl,
@@ -204,10 +205,25 @@ function buildIntentGuidance(question) {
   }
 
   // ── Average order value ─────────────────────────────────────────────────
-  if (has(/\b(average order value|aov|avg order|average basket)\b/)) {
-    lines.push(
-      "- For average order value: step 1 — SUM(SaleNetAmount) per InvoiceId to get each order's total. Step 2 — AVG() of those order totals, grouped by the requested dimension (branch, region, etc.)."
-    );
+  if (has(/\b(average order value|aov|avg order|average basket|average.*order|order.*average)\b/)) {
+    const byBranch = has(/\bbranch(es)?\b/);
+    if (byBranch) {
+      lines.push(
+        "- Average order value BY BRANCH requires TWO steps:",
+        "  Step 1: SUM(SaleNetAmount) per InvoiceId AND per branch — group by both in an inner subquery on dbo.VwAISalesData.",
+        "  Step 2: JOIN that subquery with dbo.VwAIBranch using the shared branch key column (find it in the FOCUSED TABLE blocks for both views — it is the column that appears in both lists).",
+        "  Step 3: AVG the per-invoice totals, GROUP BY BranchName.",
+        "  ❌ Do NOT use AVG(SaleNetAmount) directly — it averages line items, not orders.",
+        "  ❌ NEVER assume the branch join key is 'BranchId' — read both column lists from the schema."
+      );
+    } else {
+      lines.push(
+        "- For average order value: two-step from dbo.VwAISalesData.",
+        "  Step 1: SUM(SaleNetAmount) per InvoiceId (and per group-by dimension) in an inner subquery.",
+        "  Step 2: AVG those per-invoice totals, GROUP BY the dimension.",
+        "  ❌ Do NOT use AVG(SaleNetAmount) directly — it averages line items, not orders."
+      );
+    }
   }
 
   // ── Zero / no sales branches ────────────────────────────────────────────
@@ -306,6 +322,34 @@ function buildIntentGuidance(question) {
   if (has(/\b(branch|branches)\b/) && has(/\b(performance|comparison|compare|ranking|top|best)\b/)) {
     lines.push(
       "- For branch performance: GROUP BY BranchId/BranchName and aggregate SaleNetAmount. Return branch name for readability."
+    );
+  }
+
+  // ── Customer birthday / anniversary queries ─────────────────────────────
+  if (has(/\b(birthday|anniversary|bday)\b/)) {
+    lines.push(
+      "- Birthday/anniversary columns are in dbo.VwAICustomerDetails: BirthdayDt, AnniversaryDt.",
+      "- ❌ NEVER filter by YEAR(BirthdayDt) — birthdays are year-independent. Use MONTH() only.",
+      "  Example (this month's birthdays): WHERE MONTH(BirthdayDt) = MONTH(GETDATE())",
+      "  Example (next month's birthdays): WHERE MONTH(BirthdayDt) = MONTH(DATEADD(month,1,GETDATE()))",
+      "  Example (specific month Apr): WHERE MONTH(BirthdayDt) = 4",
+      "- Return CustomerFirstName, CustomerLastName, BirthdayDt, ContactMobile, BranchName."
+    );
+  }
+
+  // ── Customer credit limit ───────────────────────────────────────────────
+  if (has(/\b(credit limit|creditlimit|credit)\b/) && has(/\b(customer|customers)\b/)) {
+    lines.push(
+      "- CreditLimit is a column in dbo.VwAICustomerDetails — it is a rupee amount, NOT divided by anything.",
+      "- Return CustomerFirstName, CustomerLastName, CreditLimit, BranchName from VwAICustomerDetails."
+    );
+  }
+
+  // ── Customer without purchases / inactive ──────────────────────────────
+  if (has(/\b(customer|customers)\b/) && has(/\b(no purchase|not purchased|inactive|never bought|haven'?t bought)\b/)) {
+    lines.push(
+      "- For customers with no purchases: SELECT from dbo.VwAICustomerDetails LEFT JOIN dbo.VwAISalesData ON c.CustomerId = s.CustomerId. WHERE s.CustomerId IS NULL.",
+      "- Add optional date window on the sales side (InvoiceDt) to find customers who haven't bought 'in the last X days'."
     );
   }
 
@@ -1832,10 +1876,14 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
     } else if (intent.type === "aov") {
       lines.push(
         "- This is an AVERAGE ORDER VALUE query. Your SELECT MUST include:",
-        "  1. A label column (branch, category, or 'Overall').",
-        "  2. An AVG column named AvgOrderValue computed as AVG(per-invoice totals).",
-        "     Pattern: SELECT label, AVG(OrderTotal) AS AvgOrderValue FROM (SELECT label, InvoiceId, SUM(SaleNetAmount) AS OrderTotal FROM ... GROUP BY label, InvoiceId) sub GROUP BY label.",
-        "  Do NOT use AVG(SaleNetAmount) directly — that averages line items, not orders."
+        "  1. A readable label column (BranchName, CategoryName, or 'Overall' — NOT an ID).",
+        "  2. An AVG column named AvgOrderValue computed as AVG of per-invoice totals.",
+        "  Algorithm: inner subquery sums SaleNetAmount per (InvoiceId, <branch key col>) from dbo.VwAISalesData,",
+        "  then JOIN dbo.VwAIBranch on the shared branch key column (look it up in FOCUSED TABLE — never guess).",
+        "  Outer query: AVG(OrderTotal) AS AvgOrderValue, GROUP BY b.BranchName ORDER BY AvgOrderValue DESC.",
+        "  ❌ Do NOT use AVG(SaleNetAmount) directly — averages line items, not orders.",
+        "  ❌ Do NOT skip the inner subquery.",
+        "  ❌ NEVER use a column name not present in the FOCUSED TABLE block for that table."
       );
     } else if (intent.type === "distribution") {
       lines.push(
@@ -1953,6 +2001,55 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
 
   // Run SQL; on retryable errors, regenerate SQL (up to 3 executions: initial + 2 retries)
   async function runWithAutoRetry(firstSql) {
+    function buildSqlErrorHint(msg) {
+      const m = String(msg || "");
+      const hints = [];
+
+      // ── Generic: extract the bad column name and forbid it explicitly ──────
+      const badColMatch = m.match(/invalid column name '(\w+)'/i);
+      if (badColMatch) {
+        const badCol = badColMatch[1];
+        hints.push(
+          `- Column '${badCol}' does NOT EXIST in any table currently in the query.`,
+          `- NEVER use '${badCol}' in the rewritten SQL — not in SELECT, WHERE, JOIN ON, GROUP BY, or ORDER BY.`,
+          `- Open the FOCUSED TABLE block in the schema and find the nearest equivalent column name for what you need.`,
+          `- Common mistakes: BranchId→BranchAlias (purchase views) | DepartmentShortName→InvDepartmentName (item views) | NetAmount→SaleNetAmount or NetSlsNetAmount | CustomerName→CustomerFirstName+CustomerLastName`
+        );
+      }
+
+      // ── Specific overrides (more targeted advice) ────────────────────────
+      if (/invalid column name 'BranchId'/i.test(m)) {
+        hints.push(
+          "- 'BranchId' does NOT exist in the view being queried.",
+          "- For dbo.VwAISalesData: look at the FOCUSED TABLE column list — the branch key may be named BranchCode, BranchAlias, StoreId, or something else entirely.",
+          "- For purchase views (VW_MB_POWERBI_PUR_REPORT etc.): the branch column is BranchAlias, not BranchId.",
+          "- NEVER guess a branch column name — use ONLY what appears in the FOCUSED TABLE block."
+        );
+      }
+      if (/invalid column name 'BranchAlias'/i.test(m)) {
+        hints.push(
+          "- BranchAlias is not in the current focused view. Use BranchId or BranchName from the focused schema, or join dbo.VwAIBranch only if it appears in the schema context."
+        );
+      }
+      if (/invalid column name 'DepartmentShortName'/i.test(m)) {
+        hints.push(
+          "- DepartmentShortName is not present here. Use InvDepartmentName (item views) or omit the department filter."
+        );
+      }
+      if (/invalid column name 'SupplierName'/i.test(m)) {
+        hints.push(
+          "- Check the FOCUSED TABLE schema for the exact supplier name column (may be PartyName, SupplierAlias, or SupplierName only in certain views)."
+        );
+      }
+      if (/multi-part identifier/i.test(m) && /could not be bound/i.test(m)) {
+        hints.push(
+          "- Multi-part identifier error: you used alias.column but that alias is not declared in FROM/JOIN.",
+          "- Only use table aliases that are explicitly defined in the FROM or JOIN clauses."
+        );
+      }
+      return hints.length ? (`\n${hints.join("\n")}\n`) : "";
+    }
+
     let sqlAttempt = firstSql;
     let lastMsg = "";
     const MAX_ATTEMPTS = 4;
@@ -2131,11 +2228,94 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
     });
   } catch (err) {
     console.error("[adaptive] execution failed:", err);
-    res.status(500).json({
+    // SQL / validation errors are a 400 (bad request), not a server fault (500)
+    const isSqlError =
+      err.code === "invalid_sql" ||
+      /invalid column|operand type|incorrect syntax|ambiguous column|multi-part identifier|cannot bind|does not exist/i.test(String(err.message || "")) ||
+      String(err.message || "").startsWith("[SQL failed") ||
+      String(err.message || "").startsWith("[SQL rejected");
+    res.status(isSqlError ? 400 : 500).json({
       error: "query_failed",
       message: String(err.message),
       sql: err.retrySql || sqlText,
       ...(err.originalSql ? { originalSql: err.originalSql } : {}),
+    });
+  }
+});
+
+/* ─────────────────────────────────────────────────────────────
+   AGENTIC AI QUERY — schema-discovery mode
+   OpenAI uses function-calling to explore INFORMATION_SCHEMA,
+   verify column names, and self-correct on SQL errors.
+   More accurate than /adaptive for unknown schema questions.
+   ───────────────────────────────────────────────────────────── */
+app.post("/api/query/agentic", rbac.requireFeature("ai"), async (req, res) => {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey || !String(apiKey).trim()) {
+    return res.status(503).json({
+      error: "openai_not_configured",
+      message: "Set OPENAI_API_KEY on the server",
+    });
+  }
+
+  const question = String(req.body?.question ?? "").trim();
+  if (!question) {
+    return res.status(400).json({ error: "missing_question", message: 'Send JSON { question: "..." }' });
+  }
+  if (question.length > 4000) {
+    return res.status(400).json({ error: "question_too_long", max: 4000 });
+  }
+
+  const model = process.env.OPENAI_MODEL || "gpt-4o-mini";
+
+  let pool;
+  try {
+    pool = await getPool();
+  } catch (err) {
+    return res.status(503).json({ error: "db_unavailable", message: String(err.message) });
+  }
+
+  try {
+    // Build date context (same as adaptive route)
+    const dateContext = buildDateContext();
+    const fromDate = req.body?.fromDate != null ? String(req.body.fromDate).trim() : "";
+    const toDate = req.body?.toDate != null ? String(req.body.toDate).trim() : "";
+    const tableHint = req.body?.tableHint != null ? String(req.body.tableHint).trim() : "";
+    const userDateRange = {};
+    if (fromDate) userDateRange.from = fromDate;
+    if (toDate) userDateRange.to = toDate;
+
+    const result = await runAgenticQuery({
+      apiKey: String(apiKey).trim(),
+      model,
+      question,
+      pool,
+      dateContext,
+      userDateRange,
+      tableHint: tableHint || undefined,
+    });
+
+    const colTags = tagColumns(result.data);
+
+    res.json({
+      answer: result.answer,
+      sql: result.sql,
+      rowCount: result.rowCount,
+      data: result.data,
+      columnTags: colTags,
+      turnsUsed: result.turnsUsed,
+      toolCalls: result.toolCalls.map((t) => ({ tool: t.tool, args: t.args })), // strip large result payloads
+      mode: "agentic",
+    });
+  } catch (err) {
+    console.error("[agentic] failed:", err);
+    const isSqlErr =
+      err.code === "invalid_sql" ||
+      /invalid column|operand type|incorrect syntax|ambiguous column/i.test(String(err.message || ""));
+    res.status(isSqlErr ? 400 : 500).json({
+      error: "agentic_query_failed",
+      message: String(err.message),
+      mode: "agentic",
     });
   }
 });
