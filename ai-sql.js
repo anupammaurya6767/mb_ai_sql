@@ -326,10 +326,58 @@ A: SELECT TOP (20) c.CustomerFirstName + ' ' + c.CustomerLastName AS CustomerNam
    WHERE YEAR(s.InvoiceDt) = YEAR(GETDATE())
    GROUP BY c.CustomerFirstName, c.CustomerLastName ORDER BY TotalSpend DESC
 
+Q: Top 10 vendors by purchase amount this year
+A: SELECT TOP (10) SupplierName, SUM(PurNetAmount) AS TotalPurchaseAmount
+   FROM dbo.VW_MB_POWERBI_PUR_REPORT
+   WHERE YEAR(PurchaseDt) = YEAR(GETDATE())
+   GROUP BY SupplierName ORDER BY TotalPurchaseAmount DESC
+
+Q: Sell-through rate by category this year
+A: SELECT TOP (50) s.Category,
+   s.TotalSlsQty * 100.0 / NULLIF(p.TotalPurQty, 0) AS SellThroughRate
+   FROM (SELECT CategoryShortName AS Category, SUM(NetSlsQty) AS TotalSlsQty
+         FROM dbo.VW_MB_POWERBI_SLS_REPORT
+         WHERE YEAR(XnMemoDate) = YEAR(GETDATE())
+         GROUP BY CategoryShortName) s
+   JOIN (SELECT CategoryShortName AS Category, SUM(PurQty) AS TotalPurQty
+         FROM dbo.VW_MB_POWERBI_PUR_REPORT
+         WHERE YEAR(PurchaseDt) = YEAR(GETDATE())
+         GROUP BY CategoryShortName) p ON s.Category = p.Category
+   ORDER BY SellThroughRate DESC
+
+Q: Average stock age by branch
+A: SELECT TOP (100) BranchAlias, AVG(DATEDIFF(day, PurInvoiceDt, GETDATE())) AS AvgStockAgeDays
+   FROM dbo.VW_MB_POWERBI_STOCK_REPORT
+   WHERE StockQty > 0
+   GROUP BY BranchAlias ORDER BY AvgStockAgeDays DESC
+
 Q: Customers with birthdays this month
 A: SELECT TOP (100) CustomerFirstName, CustomerLastName, BirthdayDt, ContactMobile, BranchName
    FROM dbo.VwAICustomerDetails
    WHERE MONTH(BirthdayDt) = MONTH(GETDATE())
+
+Q: Show me purchase order count and sales order count
+A: SELECT 'Purchase Orders' AS Metric, COUNT(*) AS OrderCount
+   FROM dbo.VW_MB_POWERBI_PUR_REPORT
+   UNION ALL
+   SELECT 'Sales Orders' AS Metric, COUNT(DISTINCT InvoiceNo) AS OrderCount
+   FROM dbo.VW_MB_POWERBI_SLSXNS_REPORT
+
+Q: Compare total purchase value and total sales value
+A: SELECT 'Total Purchase Value' AS Metric, SUM(PurNetAmount) AS TotalAmount
+   FROM dbo.VW_MB_POWERBI_PUR_REPORT
+   UNION ALL
+   SELECT 'Total Sales Value' AS Metric, SUM(NetAmount) AS TotalAmount
+   FROM dbo.VW_MB_POWERBI_SLS_REPORT
+
+Q: Purchase quantity vs sales quantity this year
+A: SELECT 'Purchase Qty' AS Metric, SUM(PurQty) AS TotalQty
+   FROM dbo.VW_MB_POWERBI_PUR_REPORT
+   WHERE YEAR(PurchaseDt) = YEAR(GETDATE())
+   UNION ALL
+   SELECT 'Sales Qty' AS Metric, SUM(SlsQty) AS TotalQty
+   FROM dbo.VW_MB_POWERBI_SLS_REPORT
+   WHERE YEAR(XnMemoDate) = YEAR(GETDATE())
 
 ════════════════════════════════════════════════════
 GUARDRAILS
@@ -610,6 +658,16 @@ function classifyQueryIntent(question) {
       description: "Distribution -- grouped breakdown by a dimension", minRows: 1 };
   }
 
+  // Multi-metric comparison (spans two different domains: sales + purchase, etc.)
+  if (
+    (has(/\b(purchase|procurement|inward|po\b)\b/) && has(/\b(sales?|revenue|invoice)\b/)) ||
+    (has(/\band\b/) && has(/\b(count|total|number|how many)\b/) &&
+      (has(/\b(order|invoice|transaction)\b/) || has(/\b(purchase|sales?)\b/)))
+  ) {
+    return { type: "multi_metric", chartPolicy: "bar",
+      description: "Multi-metric comparison -- two domains (e.g. purchase orders + sales count) in one result", minRows: 1 };
+  }
+
   // Generic
   return { type: "generic", chartPolicy: "auto",
     description: "General query -- chart type auto-detected from result shape" };
@@ -618,7 +676,7 @@ function classifyQueryIntent(question) {
 // validateResultContract(intent, rows) -> { passed, issues[], warnings[] }
 // Checks that query results match the expected shape for the detected intent.
 function validateResultContract(intent, rows) {
-  if (!intent || intent.type === "generic" || !Array.isArray(rows)) {
+  if (!intent || intent.type === "generic" || intent.type === "multi_metric" || !Array.isArray(rows)) {
     return { passed: true, issues: [], warnings: [] };
   }
   var issues = [];

@@ -1,0 +1,22 @@
+- generic [ref=e3]:
+  - button "Dark" [ref=e5] [cursor=pointer]:
+    - img [ref=e6]
+    - text: Dark
+  - generic [ref=e9]:
+    - generic [ref=e10]:
+      - generic [ref=e12]: ✦
+      - heading "Smart ERP" [level=1] [ref=e13]
+      - paragraph [ref=e14]: Business Intelligence Dashboard
+    - generic [ref=e15]:
+      - paragraph [ref=e16]: Sign in with email
+      - generic [ref=e17]:
+        - generic [ref=e18]:
+          - generic [ref=e19]: Email address
+          - textbox "you@company.com" [ref=e20]: Karthikeyanasha24@gmail.com
+        - generic [ref=e21]:
+          - generic [ref=e22]: Password
+          - generic [ref=e23]:
+            - textbox "••••••••" [active] [ref=e24]
+            - button "Show" [ref=e25] [cursor=pointer]
+        - button "Sign in" [ref=e26] [cursor=pointer]
+    - paragraph [ref=e27]: Smart ERP · Secure business intelligence

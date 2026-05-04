@@ -1,0 +1,87 @@
+- generic [ref=e28]:
+  - complementary [ref=e29]:
+    - generic [ref=e30]:
+      - generic [ref=e31]: ✦
+      - generic [ref=e32]:
+        - paragraph [ref=e33]: Smart ERP
+        - paragraph [ref=e34]: Data Dashboard
+    - navigation [ref=e35]:
+      - button "🏠 Home" [ref=e36] [cursor=pointer]:
+        - generic [ref=e37]: 🏠
+        - generic [ref=e38]: Home
+      - button "✨ AI Query" [active] [ref=e39] [cursor=pointer]:
+        - generic [ref=e40]: ✨
+        - generic [ref=e41]: AI Query
+      - button "📊 Data" [ref=e42] [cursor=pointer]:
+        - generic [ref=e43]: 📊
+        - generic [ref=e44]: Data
+      - button "🔍 Explorer" [ref=e45] [cursor=pointer]:
+        - generic [ref=e46]: 🔍
+        - generic [ref=e47]: Explorer
+      - button "⏱ Schedule" [ref=e48] [cursor=pointer]:
+        - generic [ref=e49]: ⏱
+        - generic [ref=e50]: Schedule
+      - button "🔑 Admin" [ref=e51] [cursor=pointer]:
+        - generic [ref=e52]: 🔑
+        - generic [ref=e53]: Admin
+      - button "⚙ Settings" [ref=e54] [cursor=pointer]:
+        - generic [ref=e55]: ⚙
+        - generic [ref=e56]: Settings
+    - generic [ref=e58]:
+      - generic [ref=e59]:
+        - generic [ref=e60]: K
+        - generic [ref=e61]:
+          - paragraph [ref=e62]: Karthikeyan
+          - paragraph [ref=e63]: karthikeyanasha24@gmail.com
+      - generic [ref=e65]: admin
+      - generic [ref=e66]:
+        - button "🔒" [ref=e67] [cursor=pointer]
+        - button "Out" [ref=e68] [cursor=pointer]
+  - main [ref=e69]:
+    - generic [ref=e70]:
+      - button [ref=e71] [cursor=pointer]:
+        - img [ref=e72]
+      - generic [ref=e76]:
+        - generic [ref=e77]: ✨
+        - generic [ref=e78]: AI Query
+      - generic [ref=e79]:
+        - generic [ref=e82]: Connected
+        - button "Dark" [ref=e83] [cursor=pointer]:
+          - img [ref=e84]
+          - text: Dark
+    - generic [ref=e426]:
+      - generic [ref=e427]:
+        - heading "✨ AI Query" [level=2] [ref=e428]
+        - paragraph [ref=e429]: Ask in plain English — AI builds T-SQL, runs it, and charts the results.
+      - generic [ref=e430]:
+        - textbox "e.g. Top 10 products by total sales this month…" [ref=e431]
+        - generic [ref=e432]:
+          - generic [ref=e433]: "Mode:"
+          - generic [ref=e434]:
+            - button "⚡ Fast" [ref=e435] [cursor=pointer]
+            - button "🎯 Accurate" [ref=e436] [cursor=pointer]
+            - button "🦜 LangGraph" [ref=e437] [cursor=pointer]
+          - generic [ref=e438]: AI explores live schema — more accurate, slower
+        - generic [ref=e439]:
+          - generic [ref=e440]:
+            - generic [ref=e441]: From
+            - textbox "From date (optional)" [ref=e442]
+            - generic [ref=e443]: To
+            - textbox "To date (optional)" [ref=e444]
+          - generic [ref=e445] [cursor=pointer]:
+            - checkbox "Add totals row" [ref=e446]
+            - text: Add totals row
+          - button "🎯 Ask AI" [ref=e447] [cursor=pointer]
+      - generic [ref=e448]:
+        - paragraph [ref=e449]: 💡 Suggestions
+        - generic [ref=e450]:
+          - button "Top 10 products by total sales amount using rea…" [ref=e451] [cursor=pointer]
+          - button "Sum of SaleNetAmount grouped by BranchId" [ref=e452] [cursor=pointer]
+          - button "Highest revenue salesperson this month by SaleN…" [ref=e453] [cursor=pointer]
+          - button "Today's sales transactions with InvoiceNo, Invo…" [ref=e454] [cursor=pointer]
+          - button "Low stock items — quantity less than 10" [ref=e455] [cursor=pointer]
+          - button "Top 20 customers by total SaleNetAmount" [ref=e456] [cursor=pointer]
+          - button "Monthly sales trend for the last 6 months by In…" [ref=e457] [cursor=pointer]
+          - button "Branches with zero sales in the last 7 days" [ref=e458] [cursor=pointer]
+          - button "Top 10 vendors by purchase amount from purchase…" [ref=e459] [cursor=pointer]
+          - button "Average order value by branch using SaleNetAmou…" [ref=e460] [cursor=pointer]

@@ -200,6 +200,12 @@ Answer the user's question by querying a Microsoft SQL Server database using the
 4. if the question mentions a named filter (branch, supplier, category, department):
    call get_distinct_values to find the exact stored value before writing SQL
 5. write and call run_select with a validated SQL query
+   - For MULTI-METRIC questions (e.g. "purchase count AND sales count"): use ONE query with UNION ALL
+     so ALL metrics are in a single result set. Choose the value alias based on the metric type:
+     counts → OrderCount (e.g. SELECT 'PurchaseOrders' AS Metric, COUNT(*) AS OrderCount FROM ... UNION ALL SELECT 'SalesOrders' AS Metric, COUNT(DISTINCT InvoiceNo) AS OrderCount FROM ...)
+     amounts → TotalAmount | quantities → TotalQty
+     NEVER use the generic alias "Value" — always use a typed alias so charts render correctly.
+   - NEVER make two separate run_select calls to answer one multi-metric question
 6. if run_select errors: read the error message, call get_view_columns again if needed, fix and retry
 7. answer in plain English based on the returned data
 

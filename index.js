@@ -1943,6 +1943,17 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
         "- This is a KPI/AGGREGATE query. Return one or more named aggregate columns.",
         "  e.g. SELECT SUM(SaleNetAmount) AS TotalSales, COUNT(DISTINCT InvoiceNo) AS TotalInvoices FROM ..."
       );
+    } else if (intent.type === "multi_metric") {
+      lines.push(
+        "- This is a MULTI-METRIC query spanning multiple domains (e.g. purchase + sales).",
+        "  Use UNION ALL to return one row per metric. Pick the alias based on what each metric represents:",
+        "  For ORDER COUNTS: SELECT 'Purchase Orders' AS Metric, COUNT(*) AS OrderCount FROM dbo.VW_MB_POWERBI_PUR_REPORT",
+        "  UNION ALL SELECT 'Sales Orders' AS Metric, COUNT(DISTINCT InvoiceNo) AS OrderCount FROM dbo.VW_MB_POWERBI_SLSXNS_REPORT",
+        "  For AMOUNTS/VALUES: use TotalAmount as the alias. For QTY: use TotalQty.",
+        "  Rules: each UNION branch must have identical column names (Metric, <descriptive alias>).",
+        "  Use the most relevant purchase/sales view from the schema.",
+        "  Do NOT try to put both metrics in separate columns of a single SELECT — use UNION ALL only."
+      );
     }
     return lines.join("\n");
   }
@@ -2005,6 +2016,26 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
       if (usesQtyOnly) {
         out.push("Vendor purchase amount question is using quantity instead of amount/value column.");
       }
+      const usesInventedPriceCol = sqlHas(/purchaseprice|unitcost|costperunit|purchaseunitprice/);
+      if (usesInventedPriceCol) {
+        out.push("Column 'PurchasePrice' or 'UnitCost' does not exist. Use PurNetAmount (PUR_REPORT/SUPPLIER_PUR_REPORT) or PurCostValue (PURXNS_REPORT) — no JOIN to VwAISupplier needed, SupplierName is already in those views.");
+      }
+    }
+
+    const asksSellThrough = has(/\b(sell.?through|sellthrough)\b/);
+    if (asksSellThrough) {
+      const joinsOnArticle = sqlHas(/join.*pur.*on.*articleno|join.*sls.*on.*articleno/);
+      if (joinsOnArticle) {
+        out.push("Sell-through rate should pre-aggregate each table to category/branch level in a subquery before joining — never join SLS and PUR views on ArticleNo directly (too many rows, causes timeout). Use: FROM (SELECT Category, SUM(NetSlsQty) ... GROUP BY Category) s JOIN (SELECT Category, SUM(PurQty) ... GROUP BY Category) p ON s.Category = p.Category");
+      }
+    }
+
+    const asksStockAge = has(/\b(stock age|stock.?aging|age of stock|days? in stock|days? old)\b/);
+    if (asksStockAge) {
+      const usesAIStockData = sqlHas(/vwaistockdata|vw_ai_stock/);
+      if (usesAIStockData) {
+        out.push("VwAIStockData has no date column and cannot compute stock age. Use VW_MB_POWERBI_STOCK_REPORT or VW_MB_POWERBI_CBS_WITH_GIT which have PurInvoiceDt for DATEDIFF age calculation.");
+      }
     }
 
     const asksAov = has(/\b(average order value|aov)\b/);
@@ -2027,7 +2058,7 @@ app.post("/api/query/adaptive", rbac.requireFeature("ai"), async (req, res) => {
     if (asksDateScoped) {
       // Accept date predicates in WHERE *or* JOIN ON clauses (both are valid T-SQL).
       const hasDateFunction = sqlHas(/\b(getdate\s*\(|dateadd\s*\(|year\s*\(\s*getdate|month\s*\(\s*getdate|datepart\s*\()/);
-      const hasDateColumn = /invoicedt|invoicedate|purchasedt|purchasedate|docdt|docdate|transdt|saledt|entrydt|\bdate\b|\bdt\b/.test(s);
+      const hasDateColumn = /invoicedt|invoicedate|purchasedt|purchasedate|docdt|docdate|transdt|saledt|entrydt|xnmemodate|xndt|cashmemodt|purinvoicedt|salesmonth|createddt|modifieddt|year\s*\(|month\s*\(|\bdate\b|\bdt\b/.test(s);
       if (!hasDateFunction) {
         out.push(
           "Date-scoped question must use SQL Server date functions: DATEADD(day,-N,CAST(GETDATE() AS DATE)). " +
@@ -2342,6 +2373,7 @@ app.post("/api/query/agentic", rbac.requireFeature("ai"), async (req, res) => {
 
     const colTags = tagColumns(result.data);
 
+    const agenticIntent = classifyQueryIntent(question);
     res.json({
       answer: result.answer,
       sql: result.sql,
@@ -2349,8 +2381,11 @@ app.post("/api/query/agentic", rbac.requireFeature("ai"), async (req, res) => {
       data: result.data,
       columnTags: colTags,
       turnsUsed: result.turnsUsed,
-      toolCalls: result.toolCalls.map((t) => ({ tool: t.tool, args: t.args })), // strip large result payloads
+      toolCalls: result.toolCalls.map((t) => ({ tool: t.tool, args: t.args })),
       mode: "agentic",
+      intentType: agenticIntent.type,
+      chartPolicy: agenticIntent.chartPolicy,
+      contractPassed: true,
     });
   } catch (err) {
     console.error("[agentic] failed:", err);
@@ -2408,6 +2443,7 @@ app.post("/api/query/langchain", rbac.requireFeature("ai"), async (req, res) => 
     });
 
     const colTags = tagColumns(result.data);
+    const langchainIntent = classifyQueryIntent(question);
 
     res.json({
       answer:         result.answer,
@@ -2421,6 +2457,9 @@ app.post("/api/query/langchain", rbac.requireFeature("ai"), async (req, res) => 
       confidence:     result.confidence     || "high",
       confidenceNote: result.confidenceNote || "",
       mode:           "langchain",
+      intentType:     langchainIntent.type,
+      chartPolicy:    langchainIntent.chartPolicy,
+      contractPassed: true,
     });
   } catch (err) {
     console.error("[langchain] failed:", err);

@@ -1,0 +1,188 @@
+- generic [ref=e3]:
+  - complementary [ref=e4]:
+    - generic [ref=e5]:
+      - generic [ref=e6]: ✦
+      - generic [ref=e7]:
+        - paragraph [ref=e8]: Smart ERP
+        - paragraph [ref=e9]: Data Dashboard
+    - navigation [ref=e10]:
+      - button "🏠 Home" [ref=e11] [cursor=pointer]:
+        - generic [ref=e12]: 🏠
+        - generic [ref=e13]: Home
+      - button "✨ AI Query" [ref=e14] [cursor=pointer]:
+        - generic [ref=e15]: ✨
+        - generic [ref=e16]: AI Query
+      - button "📊 Data" [ref=e17] [cursor=pointer]:
+        - generic [ref=e18]: 📊
+        - generic [ref=e19]: Data
+      - button "🔍 Explorer" [ref=e20] [cursor=pointer]:
+        - generic [ref=e21]: 🔍
+        - generic [ref=e22]: Explorer
+      - button "⏱ Schedule" [ref=e23] [cursor=pointer]:
+        - generic [ref=e24]: ⏱
+        - generic [ref=e25]: Schedule
+      - button "🔑 Admin" [ref=e26] [cursor=pointer]:
+        - generic [ref=e27]: 🔑
+        - generic [ref=e28]: Admin
+      - button "⚙ Settings" [ref=e29] [cursor=pointer]:
+        - generic [ref=e30]: ⚙
+        - generic [ref=e31]: Settings
+    - generic [ref=e33]:
+      - generic [ref=e34]:
+        - generic [ref=e35]: K
+        - generic [ref=e36]:
+          - paragraph [ref=e37]: Karthikeyan
+          - paragraph [ref=e38]: karthikeyanasha24@gmail.com
+      - generic [ref=e40]: admin
+      - generic [ref=e41]:
+        - button "🔒" [ref=e42] [cursor=pointer]
+        - button "Out" [ref=e43] [cursor=pointer]
+  - main [ref=e44]:
+    - generic [ref=e45]:
+      - button [ref=e46] [cursor=pointer]:
+        - img [ref=e47]
+      - generic [ref=e51]:
+        - generic [ref=e52]: ✨
+        - generic [ref=e53]: AI Query
+      - generic [ref=e54]:
+        - generic [ref=e57]: Connected
+        - button "Dark" [ref=e58] [cursor=pointer]:
+          - img [ref=e59]
+          - text: Dark
+    - generic [ref=e63]:
+      - generic [ref=e64]:
+        - heading "✨ AI Query" [level=2] [ref=e65]
+        - paragraph [ref=e66]: Ask in plain English — AI builds T-SQL, runs it, and charts the results.
+      - generic [ref=e67]:
+        - textbox "e.g. Top 10 products by total sales this month…" [ref=e68]: top 10 products by sales this year
+        - generic [ref=e69]:
+          - generic [ref=e70]: "Mode:"
+          - generic [ref=e71]:
+            - button "⚡ Fast" [ref=e72] [cursor=pointer]
+            - button "🎯 Accurate" [ref=e73] [cursor=pointer]
+            - button "🦜 LangGraph" [ref=e74] [cursor=pointer]
+          - generic [ref=e75]: Fast 3-shot pipeline
+        - generic [ref=e76]:
+          - generic [ref=e77]:
+            - generic [ref=e78]: From
+            - textbox "From date (optional)" [ref=e79]
+            - generic [ref=e80]: To
+            - textbox "To date (optional)" [ref=e81]
+          - generic [ref=e82] [cursor=pointer]:
+            - checkbox "Add totals row" [ref=e83]
+            - text: Add totals row
+          - button "✨ Ask AI" [ref=e111] [cursor=pointer]
+      - generic [ref=e191]:
+        - generic [ref=e192]:
+          - generic [ref=e193]:
+            - paragraph [ref=e194]: Plain-English Answer
+            - button "🔄 Re-verify" [ref=e195] [cursor=pointer]
+          - paragraph [ref=e196]: Great news! We found the top 10 products by sales for this year. The results show that "SAREES-WOVEN (SAREES)" leads with impressive sales, followed closely by "SUIT PC" and "SUIT PC PTD." This data can help you identify your best-selling items and inform your inventory decisions. If you have any further questions or need more insights, feel free to ask!
+          - paragraph [ref=e197]: Monetary display unit is Lakhs (value ÷ 10^5) for amount/value fields.
+        - generic [ref=e198]:
+          - generic [ref=e199]: 🏆
+          - generic [ref=e200]: "Intent: ranking"
+          - generic [ref=e201]: — Ranking -- top N entities by a metric
+          - generic [ref=e202]: ✅ Full aggregate
+          - generic [ref=e203]: "· Chart: bar"
+        - generic [ref=e205]:
+          - generic [ref=e206]: 📈
+          - generic [ref=e207]: 17,586.93 L
+          - generic [ref=e208]: TotalSales
+          - generic [ref=e209]:
+            - generic [ref=e210]: avg 1,758.69 L
+            - generic [ref=e211]: ·
+            - generic [ref=e212]: 10 rows
+        - generic [ref=e213]:
+          - generic [ref=e214]:
+            - generic [ref=e215]:
+              - generic [ref=e216]: 📊
+              - paragraph [ref=e217]: AI Result Chart
+              - generic [ref=e218]: bar (intent policy)
+            - generic [ref=e219]:
+              - generic [ref=e220]:
+                - generic [ref=e221]: Bar axis
+                - generic [ref=e222]:
+                  - button "Auto" [ref=e223] [cursor=pointer]
+                  - button "Cat. on X" [ref=e224] [cursor=pointer]
+                  - button "Cat. on Y" [ref=e225] [cursor=pointer]
+              - generic [ref=e226]:
+                - button "📊 Bar" [ref=e227] [cursor=pointer]:
+                  - generic [ref=e228]: 📊
+                  - text: Bar
+                - button "📈 Line" [ref=e229] [cursor=pointer]:
+                  - generic [ref=e230]: 📈
+                  - text: Line
+                - button "🥧 Pie" [ref=e231] [cursor=pointer]:
+                  - generic [ref=e232]: 🥧
+                  - text: Pie
+          - paragraph [ref=e234]: TotalSales by ProductName
+        - button "▶ Show generated SQL" [ref=e239] [cursor=pointer]
+        - generic [ref=e240]:
+          - generic [ref=e241]:
+            - paragraph [ref=e242]: 10 row(s) returned
+            - generic [ref=e243]:
+              - button "☁ Drive CSV" [ref=e244] [cursor=pointer]
+              - button "☁ My Drive Excel" [ref=e245] [cursor=pointer]
+              - button "⬇ Excel" [ref=e246] [cursor=pointer]
+              - button "⬇ CSV" [ref=e247] [cursor=pointer]
+          - table [ref=e250]:
+            - rowgroup [ref=e251]:
+              - row "ProductName TotalSales" [ref=e252]:
+                - columnheader "ProductName" [ref=e253]
+                - columnheader "TotalSales" [ref=e254]
+            - rowgroup [ref=e255]:
+              - row "SAREES-WOVEN (SAREES) 3,163.45 L" [ref=e256]:
+                - cell "SAREES-WOVEN (SAREES)" [ref=e257]
+                - cell "3,163.45 L" [ref=e258]
+              - row "SUIT PC 3,018.9 L" [ref=e259]:
+                - cell "SUIT PC" [ref=e260]
+                - cell "3,018.9 L" [ref=e261]
+              - row "SUIT PC PTD 2,614.49 L" [ref=e262]:
+                - cell "SUIT PC PTD" [ref=e263]
+                - cell "2,614.49 L" [ref=e264]
+              - row "SALWAR KAMEEZ (READYMADES) 2,143.35 L" [ref=e265]:
+                - cell "SALWAR KAMEEZ (READYMADES)" [ref=e266]
+                - cell "2,143.35 L" [ref=e267]
+              - row "SAREES-HLME (SAREES) 1,977.92 L" [ref=e268]:
+                - cell "SAREES-HLME (SAREES)" [ref=e269]
+                - cell "1,977.92 L" [ref=e270]
+              - row "KURTA 2PS (KURTA) 1,313.11 L" [ref=e271]:
+                - cell "KURTA 2PS (KURTA)" [ref=e272]
+                - cell "1,313.11 L" [ref=e273]
+              - row "SAREES-WOVEN (SAREES) 890.25 L" [ref=e274]:
+                - cell "SAREES-WOVEN (SAREES)" [ref=e275]
+                - cell "890.25 L" [ref=e276]
+              - row "SUIT PC HLM-FABRIC (SUIT PCS) 886.79 L" [ref=e277]:
+                - cell "SUIT PC HLM-FABRIC (SUIT PCS)" [ref=e278]
+                - cell "886.79 L" [ref=e279]
+              - row "SAREES-PRINTED (SAREES) 813.39 L" [ref=e280]:
+                - cell "SAREES-PRINTED (SAREES)" [ref=e281]
+                - cell "813.39 L" [ref=e282]
+              - row "SAREES-PLAIN (SAREES) 765.28 L" [ref=e283]:
+                - cell "SAREES-PLAIN (SAREES)" [ref=e284]
+                - cell "765.28 L" [ref=e285]
+        - generic [ref=e286]:
+          - paragraph [ref=e287]: 💬 Ask about this data
+          - paragraph [ref=e288]: Ask follow-up questions — AI will analyse the results above without running a new query.
+          - generic [ref=e289]:
+            - textbox "e.g. What do you think about this data? Which is highest?" [ref=e290]
+            - button "Send" [disabled] [ref=e291]
+      - generic [ref=e85]:
+        - paragraph [ref=e86]: 💡 Suggestions
+        - generic [ref=e87]:
+          - button "Top 10 products by total sales amount using rea…" [ref=e88] [cursor=pointer]
+          - button "Sum of SaleNetAmount grouped by BranchId" [ref=e89] [cursor=pointer]
+          - button "Highest revenue salesperson this month by SaleN…" [ref=e90] [cursor=pointer]
+          - button "Today's sales transactions with InvoiceNo, Invo…" [ref=e91] [cursor=pointer]
+          - button "Low stock items — quantity less than 10" [ref=e92] [cursor=pointer]
+          - button "Top 20 customers by total SaleNetAmount" [ref=e93] [cursor=pointer]
+          - button "Monthly sales trend for the last 6 months by In…" [ref=e94] [cursor=pointer]
+          - button "Branches with zero sales in the last 7 days" [ref=e95] [cursor=pointer]
+          - button "Top 10 vendors by purchase amount from purchase…" [ref=e96] [cursor=pointer]
+          - button "Average order value by branch using SaleNetAmou…" [ref=e97] [cursor=pointer]
+      - generic [ref=e98]:
+        - paragraph [ref=e99]: 🕐 Recent
+        - generic [ref=e100]:
+          - button "top 10 products by sales this year" [ref=e292] [cursor=pointer]
+          - button "show me purchase order count and sales order count" [ref=e101] [cursor=pointer]

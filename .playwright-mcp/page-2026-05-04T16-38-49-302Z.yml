@@ -1,0 +1,299 @@
+- generic [ref=e28]:
+  - complementary [ref=e29]:
+    - generic [ref=e30]:
+      - generic [ref=e31]: ✦
+      - generic [ref=e32]:
+        - paragraph [ref=e33]: Smart ERP
+        - paragraph [ref=e34]: Data Dashboard
+    - navigation [ref=e35]:
+      - button "🏠 Home" [ref=e36] [cursor=pointer]:
+        - generic [ref=e37]: 🏠
+        - generic [ref=e38]: Home
+      - button "✨ AI Query" [ref=e39] [cursor=pointer]:
+        - generic [ref=e40]: ✨
+        - generic [ref=e41]: AI Query
+      - button "📊 Data" [ref=e42] [cursor=pointer]:
+        - generic [ref=e43]: 📊
+        - generic [ref=e44]: Data
+      - button "🔍 Explorer" [ref=e45] [cursor=pointer]:
+        - generic [ref=e46]: 🔍
+        - generic [ref=e47]: Explorer
+      - button "⏱ Schedule" [ref=e48] [cursor=pointer]:
+        - generic [ref=e49]: ⏱
+        - generic [ref=e50]: Schedule
+      - button "🔑 Admin" [ref=e51] [cursor=pointer]:
+        - generic [ref=e52]: 🔑
+        - generic [ref=e53]: Admin
+      - button "⚙ Settings" [ref=e54] [cursor=pointer]:
+        - generic [ref=e55]: ⚙
+        - generic [ref=e56]: Settings
+    - generic [ref=e58]:
+      - generic [ref=e59]:
+        - generic [ref=e60]: K
+        - generic [ref=e61]:
+          - paragraph [ref=e62]: Karthikeyan
+          - paragraph [ref=e63]: karthikeyanasha24@gmail.com
+      - generic [ref=e65]: admin
+      - generic [ref=e66]:
+        - button "🔒" [ref=e67] [cursor=pointer]
+        - button "Out" [ref=e68] [cursor=pointer]
+  - main [ref=e69]:
+    - generic [ref=e70]:
+      - button [ref=e71] [cursor=pointer]:
+        - img [ref=e72]
+      - generic [ref=e76]:
+        - generic [ref=e77]: 🏠
+        - generic [ref=e78]: Home
+      - generic [ref=e79]:
+        - generic [ref=e82]: Connected
+        - button "Dark" [ref=e83] [cursor=pointer]:
+          - img [ref=e84]
+          - text: Dark
+    - generic [ref=e88]:
+      - generic [ref=e90]:
+        - paragraph [ref=e91]: Good evening · Monday, May 4
+        - heading "Karthikeyan" [level=1] [ref=e92]
+        - generic [ref=e93]:
+          - generic [ref=e94]: ADMIN
+          - generic [ref=e95]: karthikeyanasha24@gmail.com
+        - generic [ref=e96]:
+          - generic [ref=e97]:
+            - generic [ref=e98]: "31"
+            - generic [ref=e99]: Datasets Available
+          - generic [ref=e100]:
+            - generic [ref=e101]: "0"
+            - generic [ref=e102]: AI Queries Made
+          - generic [ref=e103]:
+            - generic [ref=e104]: "5"
+            - generic [ref=e105]: Features Enabled
+      - generic [ref=e106]:
+        - generic [ref=e107]:
+          - generic [ref=e108]: 🗄
+          - generic [ref=e109]: "31"
+          - generic [ref=e110]: Datasets Available
+        - generic [ref=e111]:
+          - generic [ref=e112]: ✨
+          - generic [ref=e113]: "0"
+          - generic [ref=e114]: AI Queries Made
+        - generic [ref=e115]:
+          - generic [ref=e116]: ⚡
+          - generic [ref=e117]: "5"
+          - generic [ref=e118]: Features Enabled
+        - generic [ref=e119]:
+          - generic [ref=e120]: 🎖
+          - generic [ref=e121]: ADMIN
+          - generic [ref=e122]: Your Role
+      - generic [ref=e123]:
+        - generic [ref=e125]:
+          - heading "📈 Sales Analytics" [level=3] [ref=e126]
+          - paragraph [ref=e127]: 01.05.2026 → 04.05.2026✨ AI
+        - generic [ref=e128]:
+          - button "Today" [ref=e129] [cursor=pointer]
+          - button "MTD" [ref=e130] [cursor=pointer]
+          - button "QTD" [ref=e131] [cursor=pointer]
+          - button "YTD" [ref=e132] [cursor=pointer]
+          - button "Last 6M" [ref=e133] [cursor=pointer]
+        - generic [ref=e136]: Loading MTD analytics (branch + dept ✨ + category ✨)…
+      - generic [ref=e137]:
+        - paragraph [ref=e138]: Quick Actions
+        - generic [ref=e139]:
+          - button "✨ AI Query Ask anything in plain English — AI runs SQL and charts results instantly Open →" [ref=e140] [cursor=pointer]:
+            - generic [ref=e141]: ✨
+            - generic [ref=e142]: AI Query
+            - generic [ref=e143]: Ask anything in plain English — AI runs SQL and charts results instantly
+            - generic [ref=e144]:
+              - text: Open
+              - generic [ref=e145]: →
+          - button "📊 Load Dataset Browse, filter, and export any of your registered ERP datasets Open →" [ref=e146] [cursor=pointer]:
+            - generic [ref=e147]: 📊
+            - generic [ref=e148]: Load Dataset
+            - generic [ref=e149]: Browse, filter, and export any of your registered ERP datasets
+            - generic [ref=e150]:
+              - text: Open
+              - generic [ref=e151]: →
+          - button "🔍 DB Explorer Inspect database tables and views, preview data, ask AI about any table Open →" [ref=e152] [cursor=pointer]:
+            - generic [ref=e153]: 🔍
+            - generic [ref=e154]: DB Explorer
+            - generic [ref=e155]: Inspect database tables and views, preview data, ask AI about any table
+            - generic [ref=e156]:
+              - text: Open
+              - generic [ref=e157]: →
+          - button "🔑 User Admin Manage user accounts, passwords, roles, and access permissions Open →" [ref=e158] [cursor=pointer]:
+            - generic [ref=e159]: 🔑
+            - generic [ref=e160]: User Admin
+            - generic [ref=e161]: Manage user accounts, passwords, roles, and access permissions
+            - generic [ref=e162]:
+              - text: Open
+              - generic [ref=e163]: →
+      - generic [ref=e164]:
+        - paragraph [ref=e165]: Available Datasets
+        - generic [ref=e166]:
+          - button "📊 Sales transactions (VwAISalesData) — InvoiceDt, InvoiceId, InvoiceNo, BranchId, CustomerId, ItemId, SalesPrice, Quantity, SaleAmountBeforeTax, TaxAmount, SaleNetAmount, SalesPersonId sales Load →" [ref=e167] [cursor=pointer]:
+            - generic [ref=e168]: 📊
+            - paragraph [ref=e169]: Sales transactions (VwAISalesData) — InvoiceDt, InvoiceId, InvoiceNo, BranchId, CustomerId, ItemId, SalesPrice, Quantity, SaleAmountBeforeTax, TaxAmount, SaleNetAmount, SalesPersonId
+            - paragraph [ref=e170]: sales
+            - paragraph [ref=e171]: Load →
+          - button "📊 Stock on hand (VwAIStockData) — ItemId, BranchId, StockQty stock Load →" [ref=e172] [cursor=pointer]:
+            - generic [ref=e173]: 📊
+            - paragraph [ref=e174]: Stock on hand (VwAIStockData) — ItemId, BranchId, StockQty
+            - paragraph [ref=e175]: stock
+            - paragraph [ref=e176]: Load →
+          - button "📊 Customer master (VwAICustomerDetails) — CustomerId, CustomerFirstName, CustomerLastName, ContactMobile, ContactEmail, City, State, CustomerGroupName, BranchName, BirthdayDt, AnniversaryDt, CreditLimit, ActiveStatus customers Load →" [ref=e177] [cursor=pointer]:
+            - generic [ref=e178]: 📊
+            - paragraph [ref=e179]: Customer master (VwAICustomerDetails) — CustomerId, CustomerFirstName, CustomerLastName, ContactMobile, ContactEmail, City, State, CustomerGroupName, BranchName, BirthdayDt, AnniversaryDt, CreditLimit, ActiveStatus
+            - paragraph [ref=e180]: customers
+            - paragraph [ref=e181]: Load →
+          - button "📊 Branch master (VwAIBranch) — BranchId, BranchName, BranchShortName, Address, Locality, PinCode, City, State, Country branches Load →" [ref=e182] [cursor=pointer]:
+            - generic [ref=e183]: 📊
+            - paragraph [ref=e184]: Branch master (VwAIBranch) — BranchId, BranchName, BranchShortName, Address, Locality, PinCode, City, State, Country
+            - paragraph [ref=e185]: branches
+            - paragraph [ref=e186]: Load →
+          - button "📊 Salesperson master (VwAISalesPerson) — SalesPersonId, SalesPersonName, SalesPersonShortName vw_ai_salesperson Load →" [ref=e187] [cursor=pointer]:
+            - generic [ref=e188]: 📊
+            - paragraph [ref=e189]: Salesperson master (VwAISalesPerson) — SalesPersonId, SalesPersonName, SalesPersonShortName
+            - paragraph [ref=e190]: vw_ai_salesperson
+            - paragraph [ref=e191]: Load →
+          - button "📊 Supplier master (VwAISupplier) — PurPartyId, PartyName, ShortName, PartyAlias, Address, Locality, PinCode, City, State, Country vw_ai_supplier Load →" [ref=e192] [cursor=pointer]:
+            - generic [ref=e193]: 📊
+            - paragraph [ref=e194]: Supplier master (VwAISupplier) — PurPartyId, PartyName, ShortName, PartyAlias, Address, Locality, PinCode, City, State, Country
+            - paragraph [ref=e195]: vw_ai_supplier
+            - paragraph [ref=e196]: Load →
+          - button "📊 Item master (VwMstItems) — ItemId, Itemcode, ArticleNo, Description, ArticleShortName, ItemMRP, ItemWSP, ItemEXP, PurchasePrice, InvDepartmentName, InvCategoryName, InvSubCategoryName, SupplierName, SupplierAlias, Para1Name(Color), Para2Name(Size), Para3Name(Fabric), Para4Name(Property/Fit), HSNCode, GstClassification vw_mst_items Load →" [ref=e197] [cursor=pointer]:
+            - generic [ref=e198]: 📊
+            - paragraph [ref=e199]: Item master (VwMstItems) — ItemId, Itemcode, ArticleNo, Description, ArticleShortName, ItemMRP, ItemWSP, ItemEXP, PurchasePrice, InvDepartmentName, InvCategoryName, InvSubCategoryName, SupplierName, SupplierAlias, Para1Name(Color), Para2Name(Size), Para3Name(Fabric), Para4Name(Property/Fit), HSNCode, GstClassification
+            - paragraph [ref=e200]: vw_mst_items
+            - paragraph [ref=e201]: Load →
+          - button "📊 Item master alternate view (VwAIMstItems) vw_aimst_items Load →" [ref=e202] [cursor=pointer]:
+            - generic [ref=e203]: 📊
+            - paragraph [ref=e204]: Item master alternate view (VwAIMstItems)
+            - paragraph [ref=e205]: vw_aimst_items
+            - paragraph [ref=e206]: Load →
+          - button "📊 PBI Sales Report (VW_MB_POWERBI_SLS_REPORT) — XnMemoDate, DepartmentShortName, CategoryShortName, BranchAlias, SupplierAlias, SupplierName, ArticleNo, Para1Name(Color), Para2Name(Size), Fabric, SubFabric, Concept, ItemMRP, Property, NetSlsQty, NetAmount, NetSlsCostValue, SlsExtCostValue mb_powerbi_sls_report Load →" [ref=e207] [cursor=pointer]:
+            - generic [ref=e208]: 📊
+            - paragraph [ref=e209]: PBI Sales Report (VW_MB_POWERBI_SLS_REPORT) — XnMemoDate, DepartmentShortName, CategoryShortName, BranchAlias, SupplierAlias, SupplierName, ArticleNo, Para1Name(Color), Para2Name(Size), Fabric, SubFabric, Concept, ItemMRP, Property, NetSlsQty, NetAmount, NetSlsCostValue, SlsExtCostValue
+            - paragraph [ref=e210]: mb_powerbi_sls_report
+            - paragraph [ref=e211]: Load →
+          - button "📊 PBI Sales Transactions (VW_MB_POWERBI_SLSXNS_REPORT) — BranchAlias, DepartmentShortName, CategoryShortName, SupplierName, SupplierAlias, ArticleNo, Color, Size, Fabric, Concept, ItemMRP, CostPrice, XnDt, XnDtMonth, SlsQty, SlsMrpValue, SlsCostValue, SlsNetAmount, SlrQty(returns), SlrNetAmount, NetSlsQty, NetSlsNetAmount, NetSlsCostValue, CGSTAmount, SGSTAmount, IGSTAmount, BillCount mb_powerbi_slsxns_report Load →" [ref=e212] [cursor=pointer]:
+            - generic [ref=e213]: 📊
+            - paragraph [ref=e214]: PBI Sales Transactions (VW_MB_POWERBI_SLSXNS_REPORT) — BranchAlias, DepartmentShortName, CategoryShortName, SupplierName, SupplierAlias, ArticleNo, Color, Size, Fabric, Concept, ItemMRP, CostPrice, XnDt, XnDtMonth, SlsQty, SlsMrpValue, SlsCostValue, SlsNetAmount, SlrQty(returns), SlrNetAmount, NetSlsQty, NetSlsNetAmount, NetSlsCostValue, CGSTAmount, SGSTAmount, IGSTAmount, BillCount
+            - paragraph [ref=e215]: mb_powerbi_slsxns_report
+            - paragraph [ref=e216]: Load →
+          - button "📊 PBI Bill Count (VW_MB_POWERBI_SLS_BILLCOUNT) — BranchId, CashmemoDt, BillCount mb_powerbi_sls_billcount Load →" [ref=e217] [cursor=pointer]:
+            - generic [ref=e218]: 📊
+            - paragraph [ref=e219]: PBI Bill Count (VW_MB_POWERBI_SLS_BILLCOUNT) — BranchId, CashmemoDt, BillCount
+            - paragraph [ref=e220]: mb_powerbi_sls_billcount
+            - paragraph [ref=e221]: Load →
+          - button "📊 PBI Sales by Article (VW_MB_POWERBI_SLS_ARTICLE_REPORT) — CategoryShortName, ArticleNo, XnMemoDate, Fabric, SubFabric, ArticleMRP, Concept, NetSlsQty, NetAmount, NetSlsCostValue mb_powerbi_sls_article_report Load →" [ref=e222] [cursor=pointer]:
+            - generic [ref=e223]: 📊
+            - paragraph [ref=e224]: PBI Sales by Article (VW_MB_POWERBI_SLS_ARTICLE_REPORT) — CategoryShortName, ArticleNo, XnMemoDate, Fabric, SubFabric, ArticleMRP, Concept, NetSlsQty, NetAmount, NetSlsCostValue
+            - paragraph [ref=e225]: mb_powerbi_sls_article_report
+            - paragraph [ref=e226]: Load →
+          - button "📊 PBI MIS Supplier Sales (VW_MB_POWERBI_MIS_SUPPLIER_SLS_DATA) — XnMemoDate_MONTH, SupplierName, SupplierAlias, DepartmentShortName, CategoryShortName, NetSlsQty, NetSlsCostValue, NetAmount, NetAmountBeforeTax, MrpValue mb_powerbi_mis_supplier_sls_data Load →" [ref=e227] [cursor=pointer]:
+            - generic [ref=e228]: 📊
+            - paragraph [ref=e229]: PBI MIS Supplier Sales (VW_MB_POWERBI_MIS_SUPPLIER_SLS_DATA) — XnMemoDate_MONTH, SupplierName, SupplierAlias, DepartmentShortName, CategoryShortName, NetSlsQty, NetSlsCostValue, NetAmount, NetAmountBeforeTax, MrpValue
+            - paragraph [ref=e230]: mb_powerbi_mis_supplier_sls_data
+            - paragraph [ref=e231]: Load →
+          - button "📊 PBI Purchase Report (VW_MB_POWERBI_PUR_REPORT) — PurchaseDt, PurInvoiceDt, PurInvoiceNo, DepartmentShortName, CategoryShortName, BranchAlias, SupplierAlias, SupplierName, ArticleNo, Para1Name(Color), Para2Name(Size), Fabric, SubFabric, Concept, ItemMRP, Property, PurQty mb_powerbi_pur_report Load →" [ref=e232] [cursor=pointer]:
+            - generic [ref=e233]: 📊
+            - paragraph [ref=e234]: PBI Purchase Report (VW_MB_POWERBI_PUR_REPORT) — PurchaseDt, PurInvoiceDt, PurInvoiceNo, DepartmentShortName, CategoryShortName, BranchAlias, SupplierAlias, SupplierName, ArticleNo, Para1Name(Color), Para2Name(Size), Fabric, SubFabric, Concept, ItemMRP, Property, PurQty
+            - paragraph [ref=e235]: mb_powerbi_pur_report
+            - paragraph [ref=e236]: Load →
+          - button "📊 PBI Purchase Transactions (VW_MB_POWERBI_PURXNS_REPORT) — BranchAlias, DepartmentShortName, CategoryShortName, SupplierName, SupplierAlias, ArticleNo, Color, Size, XnDt, PurInvDate, PurInvNo, CostPrice, ItemMRP, PurQty, PurCostValue, PurNetAmount, PurMrpValue, PurCGSTAmount, PurSGSTAmount, PurIGSTAmount, PrtQty(returns), PrtCostValue, PrtNetAmount, NetPurQty, NetPurCost, NetPurNetAmount mb_powerbi_purxns_report Load →" [ref=e237] [cursor=pointer]:
+            - generic [ref=e238]: 📊
+            - paragraph [ref=e239]: PBI Purchase Transactions (VW_MB_POWERBI_PURXNS_REPORT) — BranchAlias, DepartmentShortName, CategoryShortName, SupplierName, SupplierAlias, ArticleNo, Color, Size, XnDt, PurInvDate, PurInvNo, CostPrice, ItemMRP, PurQty, PurCostValue, PurNetAmount, PurMrpValue, PurCGSTAmount, PurSGSTAmount, PurIGSTAmount, PrtQty(returns), PrtCostValue, PrtNetAmount, NetPurQty, NetPurCost, NetPurNetAmount
+            - paragraph [ref=e240]: mb_powerbi_purxns_report
+            - paragraph [ref=e241]: Load →
+          - button "📊 PBI Purchase Returns (VW_MB_POWERBI_PRT_REPORT) — PurReturnDt, PurInvoiceDt, PurInvoiceNo, DepartmentShortName, CategoryShortName, BranchAlias, SupplierAlias, SupplierName, ArticleNo, ItemMRP, PrtQty mb_powerbi_prt_report Load →" [ref=e242] [cursor=pointer]:
+            - generic [ref=e243]: 📊
+            - paragraph [ref=e244]: PBI Purchase Returns (VW_MB_POWERBI_PRT_REPORT) — PurReturnDt, PurInvoiceDt, PurInvoiceNo, DepartmentShortName, CategoryShortName, BranchAlias, SupplierAlias, SupplierName, ArticleNo, ItemMRP, PrtQty
+            - paragraph [ref=e245]: mb_powerbi_prt_report
+            - paragraph [ref=e246]: Load →
+          - button "📊 PBI Purchase Qty with Cost (VW_MB_POWERBI_PUR_QTY_WITH_COST) — PurchaseDt, DepartmentShortName, BranchAlias, SupplierAlias, CategoryShortName, PurQty, PurCost mb_powerbi_pur_qty_with_cost Load →" [ref=e247] [cursor=pointer]:
+            - generic [ref=e248]: 📊
+            - paragraph [ref=e249]: PBI Purchase Qty with Cost (VW_MB_POWERBI_PUR_QTY_WITH_COST) — PurchaseDt, DepartmentShortName, BranchAlias, SupplierAlias, CategoryShortName, PurQty, PurCost
+            - paragraph [ref=e250]: mb_powerbi_pur_qty_with_cost
+            - paragraph [ref=e251]: Load →
+          - button "📊 PBI Supplier Purchase Report (VW_MB_POWERBI_SUPPLIER_PUR_REPORT) — DepartmentShortName, CategoryShortName, ArticleNo, SupplierName, SupplierAlias, BranchAlias, PurDate, PurchasePrice, ItemMRP, ItemWSP, PurQty, Color, Size, Fabric, Concept, Silhoutte, Dupatta mb_powerbi_supplier_pur_report Load →" [ref=e252] [cursor=pointer]:
+            - generic [ref=e253]: 📊
+            - paragraph [ref=e254]: PBI Supplier Purchase Report (VW_MB_POWERBI_SUPPLIER_PUR_REPORT) — DepartmentShortName, CategoryShortName, ArticleNo, SupplierName, SupplierAlias, BranchAlias, PurDate, PurchasePrice, ItemMRP, ItemWSP, PurQty, Color, Size, Fabric, Concept, Silhoutte, Dupatta
+            - paragraph [ref=e255]: mb_powerbi_supplier_pur_report
+            - paragraph [ref=e256]: Load →
+          - button "📊 PBI Stock Report (VW_MB_POWERBI_STOCK_REPORT) — DepartmentShortName, CategoryShortName, BranchAlias, SupplierAlias, SupplierName, ArticleNo, Para1Name(Color), Para2Name(Size), Fabric, SubFabric, Concept, ItemMRP, Property, PurInvoiceDt, StockQty mb_powerbi_stock_report Load →" [ref=e257] [cursor=pointer]:
+            - generic [ref=e258]: 📊
+            - paragraph [ref=e259]: PBI Stock Report (VW_MB_POWERBI_STOCK_REPORT) — DepartmentShortName, CategoryShortName, BranchAlias, SupplierAlias, SupplierName, ArticleNo, Para1Name(Color), Para2Name(Size), Fabric, SubFabric, Concept, ItemMRP, Property, PurInvoiceDt, StockQty
+            - paragraph [ref=e260]: mb_powerbi_stock_report
+            - paragraph [ref=e261]: Load →
+          - button "📊 PBI CBS + GIT Stock (VW_MB_POWERBI_CBS_WITH_GIT) — BranchAlias, DepartmentShortName, CategoryShortName, ArticleNo, Color, Size, CostPrice, MRP, SupplierName, SupplierAlias, PurInvoiceDt, GitQty(in-transit), StockQty, CbsCostValue, CbsMrpValue mb_powerbi_cbs_with_git Load →" [ref=e262] [cursor=pointer]:
+            - generic [ref=e263]: 📊
+            - paragraph [ref=e264]: PBI CBS + GIT Stock (VW_MB_POWERBI_CBS_WITH_GIT) — BranchAlias, DepartmentShortName, CategoryShortName, ArticleNo, Color, Size, CostPrice, MRP, SupplierName, SupplierAlias, PurInvoiceDt, GitQty(in-transit), StockQty, CbsCostValue, CbsMrpValue
+            - paragraph [ref=e265]: mb_powerbi_cbs_with_git
+            - paragraph [ref=e266]: Load →
+          - button "📊 PBI Stock Transfer In (VW_MB_POWERBI_STI_REPORT) — SourceBranchAlias, SourceBranchId, TargetBranchAlias, TargetBranchId, DepartmentShortName, CategoryShortName, SupplierName, ArticleNo, Color, Size, XnDt, StiQty, MrpValue, CostValue, NetAmount, CGSTAmount, SGSTAmount, IGSTAmount mb_powerbi_sti_report Load →" [ref=e267] [cursor=pointer]:
+            - generic [ref=e268]: 📊
+            - paragraph [ref=e269]: PBI Stock Transfer In (VW_MB_POWERBI_STI_REPORT) — SourceBranchAlias, SourceBranchId, TargetBranchAlias, TargetBranchId, DepartmentShortName, CategoryShortName, SupplierName, ArticleNo, Color, Size, XnDt, StiQty, MrpValue, CostValue, NetAmount, CGSTAmount, SGSTAmount, IGSTAmount
+            - paragraph [ref=e270]: mb_powerbi_sti_report
+            - paragraph [ref=e271]: Load →
+          - button "📊 PBI Stock Transfer Out (VW_MB_POWERBI_STO_REPORT) — SourceBranchAlias, SourceBranchId, TargetBranchAlias, TargetBranchId, DepartmentShortName, CategoryShortName, SupplierName, ArticleNo, Color, Size, XnDt, StoQty, MrpValue, CostValue, NetAmount, CGSTAmount, SGSTAmount, IGSTAmount mb_powerbi_sto_report Load →" [ref=e272] [cursor=pointer]:
+            - generic [ref=e273]: 📊
+            - paragraph [ref=e274]: PBI Stock Transfer Out (VW_MB_POWERBI_STO_REPORT) — SourceBranchAlias, SourceBranchId, TargetBranchAlias, TargetBranchId, DepartmentShortName, CategoryShortName, SupplierName, ArticleNo, Color, Size, XnDt, StoQty, MrpValue, CostValue, NetAmount, CGSTAmount, SGSTAmount, IGSTAmount
+            - paragraph [ref=e275]: mb_powerbi_sto_report
+            - paragraph [ref=e276]: Load →
+          - button "📊 PBI Approval Report (VW_MB_POWERBI_APP_REPORT) — BranchAlias, DepartmentShortName, CategoryShortName, SupplierName, SupplierAlias, ArticleNo, Color, Size, ItemMRP, CostPrice, XnDt, AppQty, MrpValue, CostValue, NetAmount, CGSTAmount, SGSTAmount, IGSTAmount, BillCount mb_powerbi_app_report Load →" [ref=e277] [cursor=pointer]:
+            - generic [ref=e278]: 📊
+            - paragraph [ref=e279]: PBI Approval Report (VW_MB_POWERBI_APP_REPORT) — BranchAlias, DepartmentShortName, CategoryShortName, SupplierName, SupplierAlias, ArticleNo, Color, Size, ItemMRP, CostPrice, XnDt, AppQty, MrpValue, CostValue, NetAmount, CGSTAmount, SGSTAmount, IGSTAmount, BillCount
+            - paragraph [ref=e280]: mb_powerbi_app_report
+            - paragraph [ref=e281]: Load →
+          - button "📊 PBI Approval Return Report (VW_MB_POWERBI_APR_REPORT) — BranchAlias, DepartmentShortName, CategoryShortName, SupplierName, SupplierAlias, ArticleNo, Color, Size, ItemMRP, CostPrice, XnDt, AppQty, MrpValue, CostValue, NetAmount, BillCount mb_powerbi_apr_report Load →" [ref=e282] [cursor=pointer]:
+            - generic [ref=e283]: 📊
+            - paragraph [ref=e284]: PBI Approval Return Report (VW_MB_POWERBI_APR_REPORT) — BranchAlias, DepartmentShortName, CategoryShortName, SupplierName, SupplierAlias, ArticleNo, Color, Size, ItemMRP, CostPrice, XnDt, AppQty, MrpValue, CostValue, NetAmount, BillCount
+            - paragraph [ref=e285]: mb_powerbi_apr_report
+            - paragraph [ref=e286]: Load →
+          - button "📊 PBI Branch List (VW_MB_POWERBI_BRANCH_LIST) — BranchId, BranchName, ShortName, Address, Locality, City, State, Country, PinCode, ActiveStatus, IsWarehouse mb_powerbi_branch_list Load →" [ref=e287] [cursor=pointer]:
+            - generic [ref=e288]: 📊
+            - paragraph [ref=e289]: PBI Branch List (VW_MB_POWERBI_BRANCH_LIST) — BranchId, BranchName, ShortName, Address, Locality, City, State, Country, PinCode, ActiveStatus, IsWarehouse
+            - paragraph [ref=e290]: mb_powerbi_branch_list
+            - paragraph [ref=e291]: Load →
+          - button "📊 PBI Category Master (VW_MB_POWERBI_CATEGORY_MASTER) — InvSubCategoryId, InvSubCategoryName, InvSubCategoryShortName, InvCategoryId, InvCategoryName, InvCategoryShortName, InvDepartmentId, InvDepartmentName, InvDepartmentShortName mb_powerbi_category_master Load →" [ref=e292] [cursor=pointer]:
+            - generic [ref=e293]: 📊
+            - paragraph [ref=e294]: PBI Category Master (VW_MB_POWERBI_CATEGORY_MASTER) — InvSubCategoryId, InvSubCategoryName, InvSubCategoryShortName, InvCategoryId, InvCategoryName, InvCategoryShortName, InvDepartmentId, InvDepartmentName, InvDepartmentShortName
+            - paragraph [ref=e295]: mb_powerbi_category_master
+            - paragraph [ref=e296]: Load →
+          - button "📊 PBI Product Master (VW_MB_POWERBI_PRODUCT_MASTER) — ItemId, Itemcode, ArticleNo, DepartmentShortName, CategoryShortName, Colour(Color), size(Size), SupplierName, SupplierAlias, FabricShortName, SubFabricShortName, Property, Collection, Concept, Dupatta, Silhoutte, Bottom, NECKLINE, SleeveType, Look, PurchasePrice, ItemMRP, ItemWSP mb_powerbi_product_master Load →" [ref=e297] [cursor=pointer]:
+            - generic [ref=e298]: 📊
+            - paragraph [ref=e299]: PBI Product Master (VW_MB_POWERBI_PRODUCT_MASTER) — ItemId, Itemcode, ArticleNo, DepartmentShortName, CategoryShortName, Colour(Color), size(Size), SupplierName, SupplierAlias, FabricShortName, SubFabricShortName, Property, Collection, Concept, Dupatta, Silhoutte, Bottom, NECKLINE, SleeveType, Look, PurchasePrice, ItemMRP, ItemWSP
+            - paragraph [ref=e300]: mb_powerbi_product_master
+            - paragraph [ref=e301]: Load →
+          - button "📊 PBI Vendor Master (VW_MB_POWERBI_VENDOR_MASTER) — PartyId, PartyName, ShortName, PartyAlias, Address, City, State, TaxGSTINNo, TaxPanNo, CreditDays, CreditLimit, DiscountPercentage, MarginPercentage, MSMEBizType, MSMECategory, GstClassification, ContactEmail1, ContactPhone1 mb_powerbi_vendor_master Load →" [ref=e302] [cursor=pointer]:
+            - generic [ref=e303]: 📊
+            - paragraph [ref=e304]: PBI Vendor Master (VW_MB_POWERBI_VENDOR_MASTER) — PartyId, PartyName, ShortName, PartyAlias, Address, City, State, TaxGSTINNo, TaxPanNo, CreditDays, CreditLimit, DiscountPercentage, MarginPercentage, MSMEBizType, MSMECategory, GstClassification, ContactEmail1, ContactPhone1
+            - paragraph [ref=e305]: mb_powerbi_vendor_master
+            - paragraph [ref=e306]: Load →
+          - button "📊 Salesperson master table (MstSalesPerson) salesperson Load →" [ref=e307] [cursor=pointer]:
+            - generic [ref=e308]: 📊
+            - paragraph [ref=e309]: Salesperson master table (MstSalesPerson)
+            - paragraph [ref=e310]: salesperson
+            - paragraph [ref=e311]: Load →
+          - button "📊 Stock units master table (MstStockUnit) stock_units Load →" [ref=e312] [cursor=pointer]:
+            - generic [ref=e313]: 📊
+            - paragraph [ref=e314]: Stock units master table (MstStockUnit)
+            - paragraph [ref=e315]: stock_units
+            - paragraph [ref=e316]: Load →
+          - button "📊 Branch entry master (VwMstBranchEntry) vw_mst_branch_entry Load →" [ref=e317] [cursor=pointer]:
+            - generic [ref=e318]: 📊
+            - paragraph [ref=e319]: Branch entry master (VwMstBranchEntry)
+            - paragraph [ref=e320]: vw_mst_branch_entry
+            - paragraph [ref=e321]: Load →
+      - generic [ref=e322]:
+        - generic [ref=e323]:
+          - generic [ref=e324]: 👑
+          - generic [ref=e325]:
+            - paragraph [ref=e326]: Karthikeyan
+            - paragraph [ref=e327]: karthikeyanasha24@gmail.com
+          - generic [ref=e328]: admin
+        - paragraph [ref=e329]: Enabled Features
+        - generic [ref=e330]:
+          - generic [ref=e331]: ai
+          - generic [ref=e332]: data
+          - generic [ref=e333]: schedule
+          - generic [ref=e334]: explorer
+          - generic [ref=e335]: admin

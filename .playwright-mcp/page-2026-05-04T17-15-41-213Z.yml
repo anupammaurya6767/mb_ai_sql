@@ -1,0 +1,190 @@
+- generic [ref=e3]:
+  - complementary [ref=e4]:
+    - generic [ref=e5]:
+      - generic [ref=e6]: ✦
+      - generic [ref=e7]:
+        - paragraph [ref=e8]: Smart ERP
+        - paragraph [ref=e9]: Data Dashboard
+    - navigation [ref=e10]:
+      - button "🏠 Home" [ref=e11] [cursor=pointer]:
+        - generic [ref=e12]: 🏠
+        - generic [ref=e13]: Home
+      - button "✨ AI Query" [ref=e14] [cursor=pointer]:
+        - generic [ref=e15]: ✨
+        - generic [ref=e16]: AI Query
+      - button "📊 Data" [ref=e17] [cursor=pointer]:
+        - generic [ref=e18]: 📊
+        - generic [ref=e19]: Data
+      - button "🔍 Explorer" [ref=e20] [cursor=pointer]:
+        - generic [ref=e21]: 🔍
+        - generic [ref=e22]: Explorer
+      - button "⏱ Schedule" [ref=e23] [cursor=pointer]:
+        - generic [ref=e24]: ⏱
+        - generic [ref=e25]: Schedule
+      - button "🔑 Admin" [ref=e26] [cursor=pointer]:
+        - generic [ref=e27]: 🔑
+        - generic [ref=e28]: Admin
+      - button "⚙ Settings" [ref=e29] [cursor=pointer]:
+        - generic [ref=e30]: ⚙
+        - generic [ref=e31]: Settings
+    - generic [ref=e33]:
+      - generic [ref=e34]:
+        - generic [ref=e35]: K
+        - generic [ref=e36]:
+          - paragraph [ref=e37]: Karthikeyan
+          - paragraph [ref=e38]: karthikeyanasha24@gmail.com
+      - generic [ref=e40]: admin
+      - generic [ref=e41]:
+        - button "🔒" [ref=e42] [cursor=pointer]
+        - button "Out" [ref=e43] [cursor=pointer]
+  - main [ref=e44]:
+    - generic [ref=e45]:
+      - button [ref=e46] [cursor=pointer]:
+        - img [ref=e47]
+      - generic [ref=e51]:
+        - generic [ref=e52]: ✨
+        - generic [ref=e53]: AI Query
+      - generic [ref=e54]:
+        - generic [ref=e57]: Connected
+        - button "Dark" [ref=e58] [cursor=pointer]:
+          - img [ref=e59]
+          - text: Dark
+    - generic [ref=e63]:
+      - generic [ref=e64]:
+        - heading "✨ AI Query" [level=2] [ref=e65]
+        - paragraph [ref=e66]: Ask in plain English — AI builds T-SQL, runs it, and charts the results.
+      - generic [ref=e67]:
+        - textbox "e.g. Top 10 products by total sales this month…" [ref=e68]: top 10 branches by purchase amount this year
+        - generic [ref=e69]:
+          - generic [ref=e70]: "Mode:"
+          - generic [ref=e71]:
+            - button "⚡ Fast" [ref=e72] [cursor=pointer]
+            - button "🎯 Accurate" [ref=e73] [cursor=pointer]
+            - button "🦜 LangGraph" [ref=e74] [cursor=pointer]
+          - generic [ref=e75]: Fast 3-shot pipeline
+        - generic [ref=e76]:
+          - generic [ref=e77]:
+            - generic [ref=e78]: From
+            - textbox "From date (optional)" [ref=e79]
+            - generic [ref=e80]: To
+            - textbox "To date (optional)" [ref=e81]
+          - generic [ref=e82] [cursor=pointer]:
+            - checkbox "Add totals row" [ref=e83]
+            - text: Add totals row
+          - button "✨ Ask AI" [ref=e195839] [cursor=pointer]
+      - generic [ref=e195840]:
+        - generic [ref=e195841]:
+          - generic [ref=e195842]:
+            - paragraph [ref=e195843]: Plain-English Answer
+            - button "🔄 Re-verify" [ref=e195844] [cursor=pointer]
+          - paragraph [ref=e195845]: It looks like we found data for 9 branches based on their purchase amounts this year. The results show the top branches, with "HQ5-DT" leading at a total purchase amount of 664,809. Since we were looking for the top 10, the absence of one branch could indicate that there are fewer branches with purchases this year than expected. If you're looking for more insights, you might consider checking if there are any branches that typically have purchases but are missing this year, or perhaps widen the date range to include previous years for comparison. Let me know if you need further assistance!
+          - paragraph [ref=e195846]: Monetary display unit is Lakhs (value ÷ 10^5) for amount/value fields.
+        - generic [ref=e195847]:
+          - generic [ref=e195848]: 🏆
+          - generic [ref=e195849]: "Intent: ranking"
+          - generic [ref=e195850]: — Ranking -- top N entities by a metric
+          - generic [ref=e195851]: ✅ Full aggregate
+          - generic [ref=e195852]: "· Chart: bar"
+        - generic [ref=e195854]: ⚡ Auto-corrected SQL error — query was retried and succeeded.
+        - generic [ref=e195856]:
+          - generic [ref=e195857]: 📈
+          - generic [ref=e195858]: 9.32 L
+          - generic [ref=e195859]: TotalPurchaseAmount
+          - generic [ref=e195860]:
+            - generic [ref=e195861]: avg 1.04 L
+            - generic [ref=e195862]: ·
+            - generic [ref=e195863]: 9 rows
+        - generic [ref=e195864]:
+          - generic [ref=e195865]:
+            - generic [ref=e195866]:
+              - generic [ref=e195867]: 📊
+              - paragraph [ref=e195868]: AI Result Chart
+              - generic [ref=e195869]: bar (intent policy)
+            - generic [ref=e195870]:
+              - generic [ref=e195871]:
+                - generic [ref=e195872]: Bar axis
+                - generic [ref=e195873]:
+                  - button "Auto" [ref=e195874] [cursor=pointer]
+                  - button "Cat. on X" [ref=e195875] [cursor=pointer]
+                  - button "Cat. on Y" [ref=e195876] [cursor=pointer]
+              - generic [ref=e195877]:
+                - button "📊 Bar" [ref=e195878] [cursor=pointer]:
+                  - generic [ref=e195879]: 📊
+                  - text: Bar
+                - button "📈 Line" [ref=e195880] [cursor=pointer]:
+                  - generic [ref=e195881]: 📈
+                  - text: Line
+                - button "🥧 Pie" [ref=e195882] [cursor=pointer]:
+                  - generic [ref=e195883]: 🥧
+                  - text: Pie
+          - paragraph [ref=e195885]: TotalPurchaseAmount by BranchAlias
+        - button "▶ Show generated SQL" [ref=e195890] [cursor=pointer]
+        - generic [ref=e195891]:
+          - generic [ref=e195892]:
+            - paragraph [ref=e195893]: 9 row(s) returned
+            - generic [ref=e195894]:
+              - button "☁ Drive CSV" [ref=e195895] [cursor=pointer]
+              - button "☁ My Drive Excel" [ref=e195896] [cursor=pointer]
+              - button "⬇ Excel" [ref=e195897] [cursor=pointer]
+              - button "⬇ CSV" [ref=e195898] [cursor=pointer]
+          - table [ref=e195901]:
+            - rowgroup [ref=e195902]:
+              - row "BranchAlias TotalPurchaseAmount" [ref=e195903]:
+                - columnheader "BranchAlias" [ref=e195904]
+                - columnheader "TotalPurchaseAmount" [ref=e195905]
+            - rowgroup [ref=e195906]:
+              - row "HQ5-DT 6.65 L" [ref=e195907]:
+                - cell "HQ5-DT" [ref=e195908]
+                - cell "6.65 L" [ref=e195909]
+              - row "34-AHD 1.05 L" [ref=e195910]:
+                - cell "34-AHD" [ref=e195911]
+                - cell "1.05 L" [ref=e195912]
+              - row "HQ3-BLR 0.75 L" [ref=e195913]:
+                - cell "HQ3-BLR" [ref=e195914]
+                - cell "0.75 L" [ref=e195915]
+              - row "HQ2-CAL 0.72 L" [ref=e195916]:
+                - cell "HQ2-CAL" [ref=e195917]
+                - cell "0.72 L" [ref=e195918]
+              - row "MB-OL4 0.07 L" [ref=e195919]:
+                - cell "MB-OL4" [ref=e195920]
+                - cell "0.07 L" [ref=e195921]
+              - row "OL-SUR 0.04 L" [ref=e195922]:
+                - cell "OL-SUR" [ref=e195923]
+                - cell "0.04 L" [ref=e195924]
+              - row "MB-OL3 0.02 L" [ref=e195925]:
+                - cell "MB-OL3" [ref=e195926]
+                - cell "0.02 L" [ref=e195927]
+              - row "36-BBY 0.01 L" [ref=e195928]:
+                - cell "36-BBY" [ref=e195929]
+                - cell "0.01 L" [ref=e195930]
+              - row "HQ1-UV 0 L" [ref=e195931]:
+                - cell "HQ1-UV" [ref=e195932]
+                - cell "0 L" [ref=e195933]
+        - generic [ref=e195934]:
+          - paragraph [ref=e195935]: 💬 Ask about this data
+          - paragraph [ref=e195936]: Ask follow-up questions — AI will analyse the results above without running a new query.
+          - generic [ref=e195937]:
+            - textbox "e.g. What do you think about this data? Which is highest?" [ref=e195938]
+            - button "Send" [disabled] [ref=e195939]
+      - generic [ref=e85]:
+        - paragraph [ref=e86]: 💡 Suggestions
+        - generic [ref=e87]:
+          - button "Top 10 products by total sales amount using rea…" [ref=e88] [cursor=pointer]
+          - button "Sum of SaleNetAmount grouped by BranchId" [ref=e89] [cursor=pointer]
+          - button "Highest revenue salesperson this month by SaleN…" [ref=e90] [cursor=pointer]
+          - button "Today's sales transactions with InvoiceNo, Invo…" [ref=e91] [cursor=pointer]
+          - button "Low stock items — quantity less than 10" [ref=e92] [cursor=pointer]
+          - button "Top 20 customers by total SaleNetAmount" [ref=e93] [cursor=pointer]
+          - button "Monthly sales trend for the last 6 months by In…" [ref=e94] [cursor=pointer]
+          - button "Branches with zero sales in the last 7 days" [ref=e95] [cursor=pointer]
+          - button "Top 10 vendors by purchase amount from purchase…" [ref=e96] [cursor=pointer]
+          - button "Average order value by branch using SaleNetAmou…" [ref=e97] [cursor=pointer]
+      - generic [ref=e98]:
+        - paragraph [ref=e99]: 🕐 Recent
+        - generic [ref=e100]:
+          - button "top 10 branches by purchase amount this year" [ref=e195940] [cursor=pointer]
+          - button "average order value this year" [ref=e195829] [cursor=pointer]
+          - button "total sales revenue this month" [ref=e130650] [cursor=pointer]
+          - button "monthly sales trend this year" [ref=e65471] [cursor=pointer]
+          - button "top 10 products by sales this year" [ref=e292] [cursor=pointer]
+          - button "show me purchase order count and sales order count" [ref=e101] [cursor=pointer]

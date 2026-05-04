@@ -730,7 +730,7 @@ const SALE_VALUE_DIVISOR = 1e5;
 function isSaleValueKey(key = '') {
   const k = String(key || '').toLowerCase();
   return (
-    /(sale|salenetamount|totalsales|salesamount|salesbeforetax|revenue|netamount|amount|value|purchase|totalpurchase|puramount|cost|amt|ordervalue|avgordervalue)/.test(k) &&
+    /(sale|salenetamount|totalsales|salesamount|salesbeforetax|revenue|netamount|amount|purchase|totalpurchase|puramount|cost|amt|ordervalue|avgordervalue|totalamount|salevalue|netvalue|grossvalue)/.test(k) &&
     !/(qty|quantity|count|id|code|rate|price|mrp|tax|discount|invoicecount|customercount|creditlimit|credit|limit|pct|percent|pincode|zip|ratio|billcount|invoicecount|stockqty|purqty|slsqty)/.test(k)
   );
 }
@@ -880,12 +880,24 @@ function looksLikeId(rows, key) {
 }
 
 function detectChart(rows) {
-  if (!rows || rows.length < 2) return null;
-  /* ECharts handles tens of thousands of points — raise the cap. */
+  if (!rows || rows.length === 0) return null;
   if (rows.length > 50000) return null;
 
   const keys = Object.keys(rows[0]);
   if (keys.length < 2) return null;
+
+  // Single-row with ≥2 numeric columns (KPI multi-metric) → transpose into bar chart
+  if (rows.length === 1) {
+    const numericKeys = keys.filter(k => {
+      const v = rows[0][k];
+      return typeof v === 'number' || (v !== null && v !== '' && !isNaN(parseFloat(String(v))) && isFinite(parseFloat(String(v))));
+    });
+    if (numericKeys.length >= 2) {
+      const synthRows = numericKeys.map(k => ({ Metric: k, Value: parseFloat(rows[0][k]) || 0 }));
+      return { type: 'bar', labelCol: 'Metric', valueCols: ['Value'], title: 'Summary', _synthRows: synthRows };
+    }
+    return null;
+  }
 
   const numericKeys = keys.filter(k => isNumericCol(rows, k) && !looksLikeId(rows, k));
   let labelKeys   = keys.filter(k => !numericKeys.includes(k));
@@ -1086,7 +1098,8 @@ function fmtLabel(v) {
  *   - vertical: categories on X axis (classic vertical bars)
  *   - horizontal: categories on Y axis (horizontal bars)
  */
-function BarChart({ rows, labelCol, valueCols, title, forceVertical = false, barOrientation = 'auto', onPointClick = null }) {
+function BarChart({ rows, labelCol, valueCols: valueColsProp, title, forceVertical = false, barOrientation = 'auto', onPointClick = null }) {
+  const valueCols = valueColsProp || [];
   const [, force] = useState(0);
   useEffect(() => {
     const fn = () => force(x => x + 1);
@@ -1442,12 +1455,16 @@ function SmartChart({ rows, label, chartPolicyHint, columnTags }) {
 
   /* Map server chartPolicy → local type name */
   function policyToType(policy) {
-    if (!policy || policy === 'auto' || policy === 'kpi_card') return null;
+    if (!policy || policy === 'auto') return null;
+    if (policy === 'kpi_card') return 'bar';
     if (policy === 'line') return 'line';
     if (policy === 'bar') return 'bar';
     if (policy === 'pie') return 'pie';
     return null;
   }
+
+  /* Use transposed synthetic rows for single-row multi-column KPI results */
+  const chartRows = (cfg && cfg._synthRows) ? cfg._synthRows : rows;
 
   /* User-chosen override; null = trust policy/auto-detect */
   const [override, setOverride] = useState(null);
@@ -1488,9 +1505,9 @@ function SmartChart({ rows, label, chartPolicyHint, columnTags }) {
       </div>
 
       {/* chart area */}
-      {type === 'bar'  && <BarChart  rows={rows} labelCol={cfg.labelCol} valueCols={cfg.valueCols} title={cfg.title} barOrientation={barAxis} />}
-      {type === 'line' && <LineChart rows={rows} labelCol={cfg.labelCol} valueCols={cfg.valueCols} title={cfg.title} />}
-      {type === 'pie'  && <PieChart  rows={rows} labelCol={cfg.labelCol} valueCol={pieValCol}      title={cfg.title} />}
+      {type === 'bar'  && <BarChart  rows={chartRows} labelCol={cfg.labelCol} valueCols={cfg.valueCols || (cfg.valueCol ? [cfg.valueCol] : [])} title={cfg.title} barOrientation={barAxis} />}
+      {type === 'line' && <LineChart rows={chartRows} labelCol={cfg.labelCol} valueCols={cfg.valueCols || (cfg.valueCol ? [cfg.valueCol] : [])} title={cfg.title} />}
+      {type === 'pie'  && <PieChart  rows={chartRows} labelCol={cfg.labelCol} valueCol={pieValCol}      title={cfg.title} />}
     </div>
   );
 }
@@ -3683,7 +3700,7 @@ function AIQueryPanel({ auth, initialContext }) {
               </span>
               {result._agenticTools && result._agenticTools.length > 0 && (() => {
                 const toolCounts = result._agenticTools.reduce((acc, t) => {
-                  const name = (t.name || t.function?.name || t).replace(/_/g, ' ');
+                  const name = String(t.name || t.function?.name || t.tool || t).replace(/_/g, ' ');
                   acc[name] = (acc[name] || 0) + 1;
                   return acc;
                 }, {});
@@ -3723,7 +3740,7 @@ function AIQueryPanel({ auth, initialContext }) {
           {result.data && result.data.length > 0 && <StatsBar rows={result.data} />}
 
           {/* Chart — only if data is chartable and contract passed */}
-          {result.data && result.data.length > 1 && !result.salesDashboard && result.contractPassed !== false && (
+          {result.data && result.data.length > 0 && !result.salesDashboard && (
             <SmartChart
               key={`ai-result-${result._ts || 0}`}
               rows={result.data}

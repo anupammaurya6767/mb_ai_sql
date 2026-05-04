@@ -1,0 +1,162 @@
+- generic [ref=e3]:
+  - complementary [ref=e4]:
+    - generic [ref=e5]:
+      - generic [ref=e6]: ✦
+      - generic [ref=e7]:
+        - paragraph [ref=e8]: Smart ERP
+        - paragraph [ref=e9]: Data Dashboard
+    - navigation [ref=e10]:
+      - button "🏠 Home" [ref=e11] [cursor=pointer]:
+        - generic [ref=e12]: 🏠
+        - generic [ref=e13]: Home
+      - button "✨ AI Query" [ref=e14] [cursor=pointer]:
+        - generic [ref=e15]: ✨
+        - generic [ref=e16]: AI Query
+      - button "📊 Data" [ref=e17] [cursor=pointer]:
+        - generic [ref=e18]: 📊
+        - generic [ref=e19]: Data
+      - button "🔍 Explorer" [ref=e20] [cursor=pointer]:
+        - generic [ref=e21]: 🔍
+        - generic [ref=e22]: Explorer
+      - button "⏱ Schedule" [ref=e23] [cursor=pointer]:
+        - generic [ref=e24]: ⏱
+        - generic [ref=e25]: Schedule
+      - button "🔑 Admin" [ref=e26] [cursor=pointer]:
+        - generic [ref=e27]: 🔑
+        - generic [ref=e28]: Admin
+      - button "⚙ Settings" [ref=e29] [cursor=pointer]:
+        - generic [ref=e30]: ⚙
+        - generic [ref=e31]: Settings
+    - generic [ref=e33]:
+      - generic [ref=e34]:
+        - generic [ref=e35]: K
+        - generic [ref=e36]:
+          - paragraph [ref=e37]: Karthikeyan
+          - paragraph [ref=e38]: karthikeyanasha24@gmail.com
+      - generic [ref=e40]: admin
+      - generic [ref=e41]:
+        - button "🔒" [ref=e42] [cursor=pointer]
+        - button "Out" [ref=e43] [cursor=pointer]
+  - main [ref=e44]:
+    - generic [ref=e45]:
+      - button [ref=e46] [cursor=pointer]:
+        - img [ref=e47]
+      - generic [ref=e51]:
+        - generic [ref=e52]: ✨
+        - generic [ref=e53]: AI Query
+      - generic [ref=e54]:
+        - generic [ref=e57]: Connected
+        - button "Dark" [ref=e58] [cursor=pointer]:
+          - img [ref=e59]
+          - text: Dark
+    - generic [ref=e63]:
+      - generic [ref=e64]:
+        - heading "✨ AI Query" [level=2] [ref=e65]
+        - paragraph [ref=e66]: Ask in plain English — AI builds T-SQL, runs it, and charts the results.
+      - generic [ref=e67]:
+        - textbox "e.g. Top 10 products by total sales this month…" [ref=e68]: show me purchase order count and sales order count
+        - generic [ref=e69]:
+          - generic [ref=e70]: "Mode:"
+          - generic [ref=e71]:
+            - button "⚡ Fast" [ref=e72] [cursor=pointer]
+            - button "🎯 Accurate" [ref=e73] [cursor=pointer]
+            - button "🦜 LangGraph" [ref=e74] [cursor=pointer]
+          - generic [ref=e75]: Fast 3-shot pipeline
+        - generic [ref=e76]:
+          - generic [ref=e77]:
+            - generic [ref=e78]: From
+            - textbox "From date (optional)" [ref=e79]
+            - generic [ref=e80]: To
+            - textbox "To date (optional)" [ref=e81]
+          - generic [ref=e82] [cursor=pointer]:
+            - checkbox "Add totals row" [ref=e83]
+            - text: Add totals row
+          - button "✨ Ask AI" [ref=e107] [cursor=pointer]
+      - generic [ref=e108]:
+        - generic [ref=e109]:
+          - generic [ref=e110]:
+            - paragraph [ref=e111]: Plain-English Answer
+            - button "🔄 Re-verify" [ref=e112] [cursor=pointer]
+          - paragraph [ref=e113]: It looks like we've successfully retrieved the counts for both purchase orders and sales orders. There are 10,388,613 purchase orders and 1,159,395 sales orders in the system. If you need further insights or breakdowns, feel free to ask!
+          - paragraph [ref=e114]: Monetary display unit is Lakhs (value ÷ 10^5) for amount/value fields.
+        - generic [ref=e115]:
+          - generic [ref=e116]: 🔍
+          - generic [ref=e117]: "Intent: multi_metric"
+          - generic [ref=e118]: — Multi-metric comparison -- two domains (e.g. purchase orders + sales count) in one result
+          - generic [ref=e119]: ✅ Full aggregate
+          - generic [ref=e120]: "· Chart: bar"
+        - generic [ref=e122]:
+          - generic [ref=e123]: 📈
+          - generic [ref=e124]: 115.48 L
+          - generic [ref=e125]: Value
+          - generic [ref=e126]:
+            - generic [ref=e127]: avg 57.74 L
+            - generic [ref=e128]: ·
+            - generic [ref=e129]: 2 rows
+        - generic [ref=e130]:
+          - generic [ref=e131]:
+            - generic [ref=e132]:
+              - generic [ref=e133]: 📊
+              - paragraph [ref=e134]: AI Result Chart
+              - generic [ref=e135]: bar (intent policy)
+            - generic [ref=e136]:
+              - generic [ref=e137]:
+                - generic [ref=e138]: Bar axis
+                - generic [ref=e139]:
+                  - button "Auto" [ref=e140] [cursor=pointer]
+                  - button "Cat. on X" [ref=e141] [cursor=pointer]
+                  - button "Cat. on Y" [ref=e142] [cursor=pointer]
+              - generic [ref=e143]:
+                - button "📊 Bar" [ref=e144] [cursor=pointer]:
+                  - generic [ref=e145]: 📊
+                  - text: Bar
+                - button "📈 Line" [ref=e146] [cursor=pointer]:
+                  - generic [ref=e147]: 📈
+                  - text: Line
+                - button "🥧 Pie" [ref=e148] [cursor=pointer]:
+                  - generic [ref=e149]: 🥧
+                  - text: Pie
+          - paragraph [ref=e151]: Value by Metric
+        - button "▶ Show generated SQL" [ref=e156] [cursor=pointer]
+        - generic [ref=e157]:
+          - generic [ref=e158]:
+            - paragraph [ref=e159]: 2 row(s) returned
+            - generic [ref=e160]:
+              - button "☁ Drive CSV" [ref=e161] [cursor=pointer]
+              - button "☁ My Drive Excel" [ref=e162] [cursor=pointer]
+              - button "⬇ Excel" [ref=e163] [cursor=pointer]
+              - button "⬇ CSV" [ref=e164] [cursor=pointer]
+          - table [ref=e167]:
+            - rowgroup [ref=e168]:
+              - row "Metric Value" [ref=e169]:
+                - columnheader "Metric" [ref=e170]
+                - columnheader "Value" [ref=e171]
+            - rowgroup [ref=e172]:
+              - row "Purchase Orders 103.89 L" [ref=e173]:
+                - cell "Purchase Orders" [ref=e174]
+                - cell "103.89 L" [ref=e175]
+              - row "Sales Orders 11.59 L" [ref=e176]:
+                - cell "Sales Orders" [ref=e177]
+                - cell "11.59 L" [ref=e178]
+        - generic [ref=e179]:
+          - paragraph [ref=e180]: 💬 Ask about this data
+          - paragraph [ref=e181]: Ask follow-up questions — AI will analyse the results above without running a new query.
+          - generic [ref=e182]:
+            - textbox "e.g. What do you think about this data? Which is highest?" [ref=e183]
+            - button "Send" [disabled] [ref=e184]
+      - generic [ref=e85]:
+        - paragraph [ref=e86]: 💡 Suggestions
+        - generic [ref=e87]:
+          - button "Top 10 products by total sales amount using rea…" [ref=e88] [cursor=pointer]
+          - button "Sum of SaleNetAmount grouped by BranchId" [ref=e89] [cursor=pointer]
+          - button "Highest revenue salesperson this month by SaleN…" [ref=e90] [cursor=pointer]
+          - button "Today's sales transactions with InvoiceNo, Invo…" [ref=e91] [cursor=pointer]
+          - button "Low stock items — quantity less than 10" [ref=e92] [cursor=pointer]
+          - button "Top 20 customers by total SaleNetAmount" [ref=e93] [cursor=pointer]
+          - button "Monthly sales trend for the last 6 months by In…" [ref=e94] [cursor=pointer]
+          - button "Branches with zero sales in the last 7 days" [ref=e95] [cursor=pointer]
+          - button "Top 10 vendors by purchase amount from purchase…" [ref=e96] [cursor=pointer]
+          - button "Average order value by branch using SaleNetAmou…" [ref=e97] [cursor=pointer]
+      - generic [ref=e185]:
+        - paragraph [ref=e186]: 🕐 Recent
+        - button "show me purchase order count and sales order count" [ref=e188] [cursor=pointer]
