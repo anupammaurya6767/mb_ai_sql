@@ -23,6 +23,7 @@ const {
   tagColumns,
 } = require("./ai-sql");
 const { runAgenticQuery } = require("./ai-agentic-query");
+const { runLangChainQuery } = require("./ai-langchain-query");
 const { initMCPClient } = require("./services/mcp-client");
 const { buildSchemaDocFromDb } = require(path.join(rootDir, "ai-schema-introspect"));
 const {
@@ -2360,6 +2361,73 @@ app.post("/api/query/agentic", rbac.requireFeature("ai"), async (req, res) => {
       error: "agentic_query_failed",
       message: String(err.message),
       mode: "agentic",
+    });
+  }
+});
+
+/* ─────────────────────────────────────────────────────────────
+   LANGCHAIN / LANGGRAPH QUERY
+   7-node LangGraph workflow:
+   discover_views → get_schema → generate_sql → check_sql (SQL pre-validator)
+     → execute_sql → error_recovery (×2) → generate_answer
+   ───────────────────────────────────────────────────────────── */
+app.post("/api/query/langchain", rbac.requireFeature("ai"), async (req, res) => {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey || !String(apiKey).trim()) {
+    return res.status(503).json({ error: "openai_not_configured", message: "Set OPENAI_API_KEY on the server" });
+  }
+
+  const question = String(req.body?.question ?? "").trim();
+  if (!question) return res.status(400).json({ error: "missing_question" });
+  if (question.length > 4000) return res.status(400).json({ error: "question_too_long" });
+
+  let pool;
+  try {
+    pool = await getPool();
+  } catch (err) {
+    return res.status(503).json({ error: "db_unavailable", message: String(err.message) });
+  }
+
+  try {
+    const dateContext  = buildDateContext();
+    const fromDate     = req.body?.fromDate  ? String(req.body.fromDate).trim()  : "";
+    const toDate       = req.body?.toDate    ? String(req.body.toDate).trim()    : "";
+    const tableHint    = req.body?.tableHint ? String(req.body.tableHint).trim() : "";
+    const userDateRange = {};
+    if (fromDate) userDateRange.from = fromDate;
+    if (toDate)   userDateRange.to   = toDate;
+
+    const result = await runLangChainQuery({
+      apiKey: String(apiKey).trim(),
+      model: process.env.OPENAI_MODEL || "gpt-4o-mini",
+      question,
+      pool,
+      dateContext,
+      userDateRange,
+      tableHint: tableHint || undefined,
+    });
+
+    const colTags = tagColumns(result.data);
+
+    res.json({
+      answer:         result.answer,
+      summary:        result.answer,
+      sql:            result.sql,
+      rowCount:       result.rowCount,
+      data:           result.data,
+      columnTags:     colTags,
+      nodeLog:        result.nodeLog,
+      retryCount:     result.retryCount,
+      confidence:     result.confidence     || "high",
+      confidenceNote: result.confidenceNote || "",
+      mode:           "langchain",
+    });
+  } catch (err) {
+    console.error("[langchain] failed:", err);
+    res.status(500).json({
+      error:   "langchain_query_failed",
+      message: String(err.message),
+      mode:    "langchain",
     });
   }
 });

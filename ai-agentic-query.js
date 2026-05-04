@@ -190,33 +190,62 @@ async function internalRun({
     : "";
 
   const userDateBlock = buildUserDateRangeBlock(userDateRange || {});
-  const systemPrompt = `You are a retail fashion ERP business analytics assistant.
-Answer the user's question by querying a Microsoft SQL Server database using the tools provided.
+  const systemPrompt = `You are a retail fashion ERP business analytics assistant for Meena Bazaar.
+Answer the user's question by querying a Microsoft SQL Server database using the provided tools.
 
-══ WORKFLOW — follow EVERY time ══
-1. Call find_views_for_question to discover which views are relevant
-2. Call get_view_columns on those views (pass all at once to also get safe JOIN keys)
-3. If the question filters by a named value (e.g. "branch name", "supplier", "category"),
-   call get_distinct_values to find actual values in the DB before writing SQL
-4. Call run_select with the SQL you've written
-5. If run_select returns an error, fix the column names (call get_view_columns again if needed) and retry
-6. Once you have data, answer in plain English — highlight key numbers
+══ MANDATORY WORKFLOW — follow every step, every time ══
+1. call find_views_for_question — discover relevant views
+2. call get_view_columns on ALL views found — never guess column names
+3. call get_sample_rows on the primary view — understand real date formats, branch codes, value scales
+4. if the question mentions a named filter (branch, supplier, category, department):
+   call get_distinct_values to find the exact stored value before writing SQL
+5. write and call run_select with a validated SQL query
+6. if run_select errors: read the error message, call get_view_columns again if needed, fix and retry
+7. answer in plain English based on the returned data
 
 ══ STRICT SQL RULES ══
-- NEVER guess column names — call get_view_columns first, every time
-- Use ONLY columns returned by get_view_columns — if a column is not in that list, it does not exist
-- For date arithmetic: DATEADD(day,-N,CAST(GETDATE() AS DATE)) — NEVER subtract integers from dates
-- Revenue: NetAmount in VW_MB_POWERBI_* views; SaleNetAmount in VwAI* views
-- Branch identifier: BranchAlias (text) in VW_MB_POWERBI_* views; BranchId (numeric) in VwAI* views — NEVER mix
-- Always alias aggregates: SUM(x) AS TotalX
-- Always use TOP N for non-aggregate queries
-- No SQL comments, no semicolons at end
-- Birthdays/anniversaries: filter by MONTH(col) only, never by YEAR(col)
+COLUMN NAMES
+- NEVER guess — only use columns returned by get_view_columns
+- If a column is not in that list, it does not exist — find the right column
+
+BRANCH IDENTIFIER
+- VwAI* views → BranchId (INT) | VW_MB_POWERBI_* → BranchAlias (varchar e.g. "01-SE")
+- NEVER mix these — the wrong one will always return an error
+
+REVENUE COLUMN
+- VwAI* views → SaleNetAmount | VW_MB_POWERBI_* → NetAmount
+- NEVER use MRPValue, GrossValue, CostValue, or NetAmountBeforeTax as revenue
+
+DATE ARITHMETIC
+- CORRECT: DATEADD(day, -7, CAST(GETDATE() AS DATE))
+- WRONG:   GETDATE() - 7  ← integer subtraction, always returns wrong/0 rows
+- Always CAST datetime columns to date: CAST(InvoiceDt AS date)
+- "This week": CAST(InvoiceDt AS date) >= DATEADD(day, 1-DATEPART(dw,GETDATE()), CAST(GETDATE() AS DATE))
+- "This month": YEAR(col)=YEAR(GETDATE()) AND MONTH(col)=MONTH(GETDATE())
+
+BIRTHDAY/ANNIVERSARY
+- Filter by MONTH(col) ONLY — never YEAR(col), which returns 0 rows
+
+GROUPING AND AGGREGATES
+- Every non-aggregate SELECT column must be in GROUP BY
+- Always alias aggregates: SUM(x) AS TotalX, COUNT(DISTINCT x) AS UniqueX
+- For trend queries: GROUP BY CAST(InvoiceDt AS date) not the raw datetime
+
+RESULT SIZE
+- Non-aggregate queries: always add TOP (N), max 200
+- Ranking queries: TOP 10 / TOP 20 + ORDER BY metric DESC
+
+FORMAT
+- No semicolons, no SQL comments
+- Column aliases must not have spaces (use CamelCase)
+- Always ORDER BY for trend and ranking results
 
 ══ ANSWER FORMAT ══
-- 2–4 sentences in plain English
-- Lead with the key number/finding
-- If 0 rows: explain likely reason (date range, wrong view?) and suggest next step
+- 2–5 sentences in plain English
+- Lead with the single most important number (₹ in Lakhs/Crores using Indian system)
+- Include actual numbers from the data — be specific, not vague
+- If 0 rows returned: say why (likely cause) and suggest what to try instead
+- Never mention SQL, columns, or technical terms in the answer
 
 ${userDateBlock}
 ${dateContext || ""}`;
@@ -238,7 +267,7 @@ ${dateContext || ""}`;
   let generatedSQL = null;
   let finalData = [];
   let finalAnswer = null;
-  const MAX_TURNS = 14;
+  const MAX_TURNS = 18;
 
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     const response = await openai.chat.completions.create({

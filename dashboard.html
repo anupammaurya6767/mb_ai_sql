@@ -735,6 +735,24 @@ function isSaleValueKey(key = '') {
   );
 }
 
+function isCountKey(key = '') {
+  const k = String(key || '').toLowerCase();
+  return /(count|qty|quantity|invoicecount|customercount|billcount|stockqty|purqty|slsqty|txncount|transactioncount|ordercount|itemcount|linecount|visits|footfall)/.test(k);
+}
+
+/**
+ * Returns { moneyCol[], countCols[], dualAxis:bool } — used to assign yAxisIndex.
+ * dualAxis is true when there are BOTH money and count columns in the same series.
+ */
+function classifyValueCols(valueCols) {
+  const money = valueCols.filter(c => isSaleValueKey(c));
+  const counts = valueCols.filter(c => isCountKey(c));
+  const other  = valueCols.filter(c => !isSaleValueKey(c) && !isCountKey(c));
+  // If we have at least one money AND at least one count/other → dual axis
+  const dual = money.length > 0 && counts.length > 0;
+  return { money, counts: [...counts, ...other], dualAxis: dual };
+}
+
 function scaleSaleValue(n, key = '') {
   const x = parseFloat(n);
   if (isNaN(x)) return x;
@@ -764,14 +782,26 @@ function isPlainNumericString(v) {
   return /^-?\d+(?:\.\d+)?$/.test(s);
 }
 
+function isISODateTimeString(v) {
+  // Matches 2026-04-27T00:00:00.000Z or 2026-04-27T00:00:00 or 2026-04-27
+  return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}(T|\s|$)/.test(v);
+}
+
+function formatTableDateValue(v) {
+  try {
+    const d = new Date(v);
+    if (!isNaN(d)) return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  } catch {}
+  return String(v).slice(0, 10); // fallback: just the YYYY-MM-DD part
+}
+
 function shouldFormatTableNumeric(key, value) {
   if (value === null || value === undefined) return false;
   const k = String(key || '').toLowerCase();
-  // Keep identifiers and dates exactly as source values.
-  if (
-    /id$|_id$|(^|_)(id|code|no|num|ref|invoice)(_|$)/.test(k) ||
-    /date|dt|time/.test(k)
-  ) return false;
+  // Keep identifiers exactly as source values.
+  if (/id$|_id$|(^|_)(id|code|no|num|ref|invoice)(_|$)/.test(k)) return false;
+  // Date/time columns → handled separately by isISODateTimeString check in DataTable
+  if (/date|dt|time/.test(k)) return false;
   if (typeof value === 'number') return Number.isFinite(value);
   return isPlainNumericString(value);
 }
@@ -888,10 +918,17 @@ function detectChart(rows) {
   const PREFER_COLS  = /salenetamount|netsales|netsale|totalnet|netamount/i;
   const preferred = numericKeys.filter(k => PREFER_COLS.test(k));
   const rest       = numericKeys.filter(k => !PREFER_COLS.test(k) && !EXCLUDE_COLS.test(k));
-  const valueCols  = [...preferred, ...rest].slice(0, 3); // max 3 series, net sales first
+  // Include up to 4 series when mixed money+count (dual axis) — otherwise cap at 3
+  const rawCols = [...preferred, ...rest];
+  const { dualAxis: isDual } = classifyValueCols(rawCols);
+  const valueCols  = rawCols.slice(0, isDual ? 4 : 3);
   const finalCols  = valueCols.length > 0 ? valueCols : numericKeys.slice(0, 3);
   const singleVal  = finalCols[0];
-  const isTimeSeries = /month|year|date|week|quarter|period|day|time|created|updated/i.test(labelCol);
+  // isTimeSeries: match by column name suffix OR by actual data values being ISO dates
+  const isTimeSeriesByName = /month|year|date|week|quarter|period|day|time|created|updated|\bdt\b|dt$/i.test(labelCol);
+  const sampleVals = rows.slice(0, 5).map(r => String(r[labelCol] ?? ''));
+  const isTimeSeriesByData = sampleVals.some(v => /^\d{4}-\d{2}-\d{2}/.test(v));
+  const isTimeSeries = isTimeSeriesByName || isTimeSeriesByData;
 
   // 1. Line: time-series — ECharts virtual rendering handles many points well
   if (isTimeSeries && rows.length >= 3 && rows.length <= 5000) {
@@ -1073,24 +1110,31 @@ function BarChart({ rows, labelCol, valueCols, title, forceVertical = false, bar
     : barOrientation === 'vertical'
       ? false
       : autoHorizontal;
-  const series = valueCols.map((k, i) => ({
-    name: k,
-    type: 'bar',
-    data: rows.map(r => scaleSaleValue(r[k], k) || 0),
-    itemStyle: {
-      color: {
-        type: 'linear',
-        x: 0, y: 0, x2: horizontal ? 1 : 0, y2: horizontal ? 0 : 1,
-        colorStops: [
-          { offset: 0, color: t.series[i % t.series.length] },
-          { offset: 1, color: t.series[i % t.series.length] + (t.isDark ? 'CC' : 'D9') },
-        ],
+  /* Detect mixed money + count columns → dual Y-axis (vertical bars only) */
+  const { dualAxis } = !horizontal ? classifyValueCols(valueCols) : { dualAxis: false };
+
+  const series = valueCols.map((k, i) => {
+    const yIdx = (!horizontal && dualAxis) ? (isCountKey(k) ? 1 : 0) : 0;
+    return {
+      name: k,
+      type: 'bar',
+      yAxisIndex: yIdx,
+      data: rows.map(r => scaleSaleValue(r[k], k) || 0),
+      itemStyle: {
+        color: {
+          type: 'linear',
+          x: 0, y: 0, x2: horizontal ? 1 : 0, y2: horizontal ? 0 : 1,
+          colorStops: [
+            { offset: 0, color: t.series[i % t.series.length] },
+            { offset: 1, color: t.series[i % t.series.length] + (t.isDark ? 'CC' : 'D9') },
+          ],
+        },
+        borderRadius: horizontal ? [0, 6, 6, 0] : [6, 6, 0, 0],
       },
-      borderRadius: horizontal ? [0, 6, 6, 0] : [6, 6, 0, 0],
-    },
-    emphasis: { focus: 'series', itemStyle: { shadowBlur: 8, shadowColor: 'rgba(0,0,0,.25)' } },
-    barMaxWidth: 40,
-  }));
+      emphasis: { focus: 'series', itemStyle: { shadowBlur: 8, shadowColor: 'rgba(0,0,0,.25)' } },
+      barMaxWidth: 40,
+    };
+  });
 
   const showZoom = n > 16;
   const catAxis = {
@@ -1101,21 +1145,33 @@ function BarChart({ rows, labelCol, valueCols, title, forceVertical = false, bar
     axisTick: { show: false },
     inverse: horizontal,
   };
-  const valAxis = {
+  const valAxisLeft = {
     type: 'value',
+    name: dualAxis ? '₹ Lakhs' : '',
+    nameTextStyle: { color: t.textMuted, fontSize: 10 },
     axisLabel: { color: t.textMuted, fontSize: 11, formatter: v => formatNum(v) },
     axisLine: { show: false },
     splitLine: { lineStyle: { color: t.grid, type: 'dashed' } },
   };
+  const valAxisRight = dualAxis ? {
+    type: 'value',
+    name: 'Count',
+    nameTextStyle: { color: t.textMuted, fontSize: 10 },
+    position: 'right',
+    alignTicks: true,
+    axisLabel: { color: t.textMuted, fontSize: 11, formatter: v => formatCompactNumber(v) },
+    axisLine: { show: false },
+    splitLine: { show: false },
+  } : null;
 
   const opt = {
     ...baseEchartsOption(t, {
       grid: horizontal
         ? { top: 30, right: 28, bottom: showZoom ? 56 : 16, left: 16 }
-        : { top: 30, right: 18, bottom: showZoom ? 64 : 32, left: 16 },
+        : { top: 36, right: dualAxis ? 70 : 18, bottom: showZoom ? 64 : 32, left: 16 },
     }),
-    xAxis: horizontal ? valAxis : catAxis,
-    yAxis: horizontal ? catAxis : valAxis,
+    xAxis: horizontal ? valAxisLeft : catAxis,
+    yAxis: horizontal ? catAxis : (dualAxis ? [valAxisLeft, valAxisRight] : valAxisLeft),
     series,
     dataZoom: showZoom ? [
       { type: 'inside', xAxisIndex: horizontal ? 0 : 0, yAxisIndex: horizontal ? 0 : 0,
@@ -1139,6 +1195,11 @@ function BarChart({ rows, labelCol, valueCols, title, forceVertical = false, bar
   return (
     <div className="fade-in">
       {title && <p className="text-xs font-semibold mb-2 uppercase tracking-wider" style={{color:'var(--text-muted)'}}>{title}</p>}
+      {dualAxis && !horizontal && (
+        <p className="text-[11px] mb-1" style={{color:'var(--text-soft)'}}>
+          Left axis: ₹ Lakhs &nbsp;|&nbsp; Right axis: Count
+        </p>
+      )}
       {n > 30 && <p className="text-[11px] mb-1" style={{color:'var(--text-soft)'}}>Drag the slider or scroll to explore all {n.toLocaleString()} rows.</p>}
       <EChart option={opt} height={dynamicH} onPointClick={onPointClick} />
     </div>
@@ -1164,18 +1225,23 @@ function LineChart({ rows, labelCol, valueCols, title }) {
   const labels = rows.map(r => String(r[labelCol] ?? ''));
   const n = rows.length;
 
+  /* Detect mixed money + count columns → dual Y-axis */
+  const { money, counts, dualAxis } = classifyValueCols(valueCols);
+
   const series = valueCols.map((k, i) => {
     const color = t.series[i % t.series.length];
+    const yIdx = dualAxis ? (isCountKey(k) ? 1 : 0) : 0;
     return {
       name: k,
       type: 'line',
+      yAxisIndex: yIdx,
       smooth: true,
       symbol: n > 80 ? 'none' : 'circle',
       symbolSize: 6,
-      sampling: n > 200 ? 'lttb' : undefined,   /* downsample huge series */
-      lineStyle: { width: 2.4, color },
+      sampling: n > 200 ? 'lttb' : undefined,
+      lineStyle: { width: 2.4, color, type: yIdx === 1 ? 'dashed' : 'solid' },
       itemStyle: { color, borderColor: t.bg, borderWidth: 2 },
-      areaStyle: {
+      areaStyle: yIdx === 0 ? {
         color: {
           type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
           colorStops: [
@@ -1183,15 +1249,34 @@ function LineChart({ rows, labelCol, valueCols, title }) {
             { offset: 1, color: color + '00' },
           ],
         },
-      },
+      } : undefined,
       emphasis: { focus: 'series' },
       data: rows.map(r => scaleSaleValue(r[k], k) || 0),
     };
   });
 
   const showZoom = n > 24;
+  const yAxisLeft = {
+    type: 'value',
+    name: dualAxis ? '₹ Lakhs' : '',
+    nameTextStyle: { color: t.textMuted, fontSize: 10 },
+    axisLabel: { color: t.textMuted, fontSize: 11, formatter: v => formatNum(v) },
+    axisLine: { show: false },
+    splitLine: { lineStyle: { color: t.grid, type: 'dashed' } },
+  };
+  const yAxisRight = dualAxis ? {
+    type: 'value',
+    name: 'Count',
+    nameTextStyle: { color: t.textMuted, fontSize: 10 },
+    position: 'right',
+    alignTicks: true,
+    axisLabel: { color: t.textMuted, fontSize: 11, formatter: v => formatCompactNumber(v) },
+    axisLine: { show: false },
+    splitLine: { show: false },
+  } : null;
+
   const opt = {
-    ...baseEchartsOption(t, { grid: { top: 30, right: 24, bottom: showZoom ? 60 : 30, left: 16 } }),
+    ...baseEchartsOption(t, { grid: { top: 36, right: dualAxis ? 64 : 24, bottom: showZoom ? 60 : 30, left: 16 } }),
     xAxis: {
       type: 'category',
       data: labels,
@@ -1200,12 +1285,7 @@ function LineChart({ rows, labelCol, valueCols, title }) {
       axisLine: { lineStyle: { color: t.gridStrong } },
       axisTick: { show: false },
     },
-    yAxis: {
-      type: 'value',
-      axisLabel: { color: t.textMuted, fontSize: 11, formatter: v => formatNum(v) },
-      axisLine: { show: false },
-      splitLine: { lineStyle: { color: t.grid, type: 'dashed' } },
-    },
+    yAxis: dualAxis ? [yAxisLeft, yAxisRight] : yAxisLeft,
     series,
     dataZoom: showZoom ? [
       { type: 'inside', startValue: Math.max(0, n - 60), endValue: n - 1 },
@@ -1219,6 +1299,11 @@ function LineChart({ rows, labelCol, valueCols, title }) {
   return (
     <div className="fade-in">
       {title && <p className="text-xs font-semibold mb-2 uppercase tracking-wider" style={{color:'var(--text-muted)'}}>{title}</p>}
+      {dualAxis && (
+        <p className="text-[11px] mb-1" style={{color:'var(--text-soft)'}}>
+          Left axis: ₹ Lakhs &nbsp;|&nbsp; Right axis: Count (dashed lines)
+        </p>
+      )}
       <EChart option={opt} height={360} />
     </div>
   );
@@ -1560,6 +1645,10 @@ function DataTable({ rows, maxHeight = "400px" }) {
                     ? <span className="text-slate-300">—</span>
                     : (() => {
                         const v = r[h];
+                        // Format ISO date/datetime strings into readable dates
+                        if (isISODateTimeString(v)) {
+                          return <span style={{color:'var(--text-muted)', fontVariantNumeric:'tabular-nums'}}>{formatTableDateValue(v)}</span>;
+                        }
                         if (shouldFormatTableNumeric(h, v)) {
                           return <span className="font-mono text-slate-700">{formatTableNumericValue(h, v)}</span>;
                         }
@@ -1906,8 +1995,30 @@ function detectSalesDashboardIntent(question) {
   const p6m = /\b(last\s*6\s*months?|last\s*six\s*months?)\b/.test(q);
   const pCustom = !!parseFromToDateRange(q);
 
-  // UX shortcut: in AI Query, period-only prompts like "mtd"/"ytd"
-  // should still open the Sales dashboard charts (branch/dept/category/trend).
+  // ── Specificity guard ────────────────────────────────────────────────────────
+  // If the question names a SPECIFIC entity (branch code/name, supplier, category,
+  // department, item, customer, salesperson), the generic multi-chart dashboard
+  // is the WRONG answer — route to the AI engine instead so it can filter properly.
+  const hasSpecificFilter =
+    // Branch codes like "01-SE", "08-VK", numeric branch ids
+    /\b\d{2}-[A-Z]{2,4}\b/i.test(q) ||
+    // "for branch X", "branch X", "for store X"
+    /\b(branch|store|outlet)\s+[\w\-]+/.test(q) ||
+    // "for <named entity>" — supplier, vendor, category, dept, customer, item, salesperson
+    /\bfor\s+(branch|store|supplier|vendor|category|dept|department|customer|item|product|salesperson|employee)\b/.test(q) ||
+    // "by department X / category X" when a name follows
+    /\b(department|category|dept|cat)\s+[A-Z][A-Z]+/.test(q) ||
+    // "compare X vs Y" or "show X and Y"
+    /\bcompare\b/.test(q) ||
+    // Explicit column/metric questions: "customer count", "invoice count", "stock"
+    /\b(customer\s+count|invoice\s+count|transaction\s+count|stock|purchase|return)\b/.test(q) ||
+    // Ranking / top-N
+    /\btop\s+\d+\b/.test(q) ||
+    // Specific named locations or values in quotes
+    /["'][^"']{2,}["']/.test(q);
+
+  if (hasSpecificFilter) return null;  // ← send to AI engine, not dashboard
+
   if (!salesLike && !(pToday || pYesterday || pMtd || pQtd || pYtd || p6m || pCustom)) return null;
 
   if (pToday) return "today";
@@ -2912,7 +3023,10 @@ function AIQueryPanel({ auth, initialContext }) {
 
     try {
       const sig = abortCtl ? abortCtl.signal : undefined;
-      const salesIntent = detectSalesDashboardIntent(q);
+      // Accurate and LangGraph modes always use the AI engine — never the fast dashboard shortcut
+      const salesIntent = (queryMode === "accurate" || queryMode === "langchain")
+        ? null
+        : detectSalesDashboardIntent(q);
       if (salesIntent) {
         const cfg = await apiFetch("/api/connector-config", { token: auth.token, signal: sig });
         const salesDataset = (cfg?.datasets || []).find(d =>
@@ -3041,7 +3155,23 @@ function AIQueryPanel({ auth, initialContext }) {
       if (queryToDate)   body.toDate   = queryToDate;
 
       let data;
-      if (queryMode === "accurate") {
+      if (queryMode === "langchain") {
+        // LangGraph mode: 7-node StateGraph with SQL checker + auto-retry
+        data = await apiFetch("/api/query/langchain", {
+          method: "POST",
+          token: auth.token,
+          body,
+          signal: abortCtl ? abortCtl.signal : undefined,
+        });
+        // Normalise LangGraph response shape → standard result shape
+        if (data && !data.summary && data.answer) data.summary = data.answer;
+        if (data?.nodeLog) {
+          data._langchainNodes = data.nodeLog;
+          data._langchainRetries = data.retryCount || 0;
+          data._confidence     = data.confidence     || "high";
+          data._confidenceNote = data.confidenceNote || "";
+        }
+      } else if (queryMode === "accurate") {
         // Agentic mode: AI calls DB tools to discover schema live, then writes + runs SQL
         data = await apiFetch("/api/query/agentic", {
           method: "POST",
@@ -3134,8 +3264,8 @@ function AIQueryPanel({ auth, initialContext }) {
           rows={3} placeholder="e.g. Top 10 products by total sales this month…"
           className="input-base resize-none font-mono text-sm leading-relaxed" />
 
-        {/* Mode toggle: Fast (3-shot pipeline) vs Accurate (agentic live-schema) */}
-        <div className="flex items-center gap-2">
+        {/* Mode toggle */}
+        <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs font-semibold text-slate-500">Mode:</span>
           <div className="flex items-center rounded-lg border border-slate-200 p-0.5 bg-slate-50 text-xs font-semibold">
             <button
@@ -3147,12 +3277,22 @@ function AIQueryPanel({ auth, initialContext }) {
             <button
               onClick={() => { setQueryMode("accurate"); localStorage.setItem("erp_ai_mode","accurate"); }}
               className={`px-3 py-1 rounded transition-all ${queryMode==="accurate" ? "bg-indigo-600 text-white shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
-              title="Accurate: AI discovers your live schema before writing SQL, ~10-20s">
+              title="Accurate: AI explores live DB schema via tool-calling, ~10-20s">
               🎯 Accurate
+            </button>
+            <button
+              onClick={() => { setQueryMode("langchain"); localStorage.setItem("erp_ai_mode","langchain"); }}
+              className={`px-3 py-1 rounded transition-all ${queryMode==="langchain" ? "bg-violet-600 text-white shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+              title="LangGraph: 7-node workflow with SQL pre-validation — most accurate, ~15-25s">
+              🦜 LangGraph
             </button>
           </div>
           <span className="text-xs text-slate-400">
-            {queryMode === "accurate" ? "AI explores live schema — more accurate, slower" : "Fast 3-shot pipeline"}
+            {queryMode === "langchain"
+              ? "LangGraph: discovers schema → generates SQL → pre-validates → executes"
+              : queryMode === "accurate"
+              ? "AI explores live schema — more accurate, slower"
+              : "Fast 3-shot pipeline"}
           </span>
         </div>
 
@@ -3180,7 +3320,7 @@ function AIQueryPanel({ auth, initialContext }) {
             Add totals row
           </label>
           <button onClick={() => run()} disabled={loading} className="btn-primary justify-center sm:justify-start">
-            {loading ? <><Spinner size={14} color="white"/>{AI_PROGRESS_STEPS[aiProgress.step]?.label || "Running…"}</> : (queryMode === "accurate" ? "🎯 Ask AI" : "✨ Ask AI")}
+            {loading ? <><Spinner size={14} color="white"/>{AI_PROGRESS_STEPS[aiProgress.step]?.label || "Running…"}</> : (queryMode === "langchain" ? "🦜 Ask AI" : queryMode === "accurate" ? "🎯 Ask AI" : "✨ Ask AI")}
           </button>
         </div>
       </div>
@@ -3398,8 +3538,44 @@ function AIQueryPanel({ auth, initialContext }) {
 
           {/* Summary */}
           {result.summary && (
-            <div className="card p-4" style={{borderLeft:'4px solid #10b981'}}>
-              <p className="text-xs font-semibold text-emerald-600 mb-1.5 uppercase tracking-wide">Plain-English Answer</p>
+            <div className="card p-4" style={{
+              borderLeft: `4px solid ${
+                result._confidence === 'low'    ? '#ef4444' :
+                result._confidence === 'medium' ? '#f59e0b' : '#10b981'
+              }`
+            }}>
+              {/* Header row: label + confidence badge + re-run button */}
+              <div style={{display:'flex', alignItems:'center', gap:8, marginBottom:6, flexWrap:'wrap'}}>
+                <p className="text-xs font-semibold text-emerald-600 uppercase tracking-wide" style={{margin:0}}>Plain-English Answer</p>
+                {result._confidence && (
+                  <span style={{
+                    fontSize:10, fontWeight:700, padding:'2px 8px', borderRadius:20,
+                    background: result._confidence === 'low'    ? '#fee2e2' :
+                                result._confidence === 'medium' ? '#fef9c3' : '#dcfce7',
+                    color:      result._confidence === 'low'    ? '#dc2626' :
+                                result._confidence === 'medium' ? '#ca8a04' : '#16a34a',
+                  }}>
+                    {result._confidence === 'high' ? '✅ Verified' :
+                     result._confidence === 'medium' ? '⚠️ Check numbers' : '❌ Low confidence'}
+                  </span>
+                )}
+                {result._confidenceNote && (
+                  <span style={{fontSize:11, color:'var(--text-muted)', fontStyle:'italic'}}>
+                    {result._confidenceNote}
+                  </span>
+                )}
+                <button
+                  style={{
+                    marginLeft:'auto', fontSize:11, padding:'3px 10px', borderRadius:8,
+                    border:'1px solid var(--border)', background:'var(--surface2)',
+                    color:'var(--text-muted)', cursor:'pointer', fontWeight:600,
+                  }}
+                  onClick={() => run(result._question)}
+                  title="Re-run the same query to verify consistency"
+                >
+                  🔄 Re-verify
+                </button>
+              </div>
               <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-wrap">{localizeWesternUnitsToIndian(result.summary)}</p>
               <p className="text-[11px] mt-2" style={{color:'var(--text-muted)'}}>
                 Monetary display unit is Lakhs (value ÷ 10^5) for amount/value fields.
@@ -3522,6 +3698,27 @@ function AIQueryPanel({ auth, initialContext }) {
             </div>
           )}
 
+          {/* ── LangGraph provenance badge ─────────────────────────────── */}
+          {result._langchainNodes && result._langchainNodes.length > 0 && (
+            <div style={{
+              display: 'flex', alignItems: 'flex-start', flexWrap: 'wrap', gap: 8,
+              padding: '7px 12px', borderRadius: 10,
+              background: '#faf5ff', border: '1px solid #c4b5fd',
+            }}>
+              <span style={{ fontSize: 13 }}>🦜</span>
+              <span style={{ fontSize: 11, fontWeight: 700, color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                LangGraph Mode
+              </span>
+              <span style={{ fontSize: 11, color: '#64748b' }}>
+                — {result._langchainNodes.length} node{result._langchainNodes.length !== 1 ? 's' : ''} executed
+                {result._langchainRetries > 0 && ` · ${result._langchainRetries} retry${result._langchainRetries !== 1 ? 's' : ''}`}
+              </span>
+              <span style={{ marginLeft: 'auto', fontSize: 11, color: '#7c3aed', fontWeight: 600 }}>
+                {result._langchainNodes.join(' → ')}
+              </span>
+            </div>
+          )}
+
           {/* Stats bar */}
           {result.data && result.data.length > 0 && <StatsBar rows={result.data} />}
 
@@ -3554,8 +3751,35 @@ function AIQueryPanel({ auth, initialContext }) {
             </div>
           )}
 
+          {/* Zero-rows guidance */}
+          {result.data && result.data.length === 0 && (
+            <div style={{
+              padding:'14px 16px', borderRadius:12, border:'1px solid #fde68a',
+              background:'#fffbeb', display:'flex', flexDirection:'column', gap:8,
+            }}>
+              <p style={{fontWeight:700, fontSize:13, color:'#92400e', margin:0}}>⚠️ No data returned</p>
+              <p style={{fontSize:12, color:'#78350f', margin:0}}>Common reasons and fixes:</p>
+              <ul style={{fontSize:12, color:'#78350f', margin:0, paddingLeft:18, lineHeight:1.7}}>
+                <li><strong>Date range too narrow</strong> — try widening the From/To dates, or remove the date filter</li>
+                <li><strong>Filter value mismatch</strong> — branch/category names are case-sensitive in the DB (e.g. "SAREES" not "Sarees")</li>
+                <li><strong>Wrong time period</strong> — "this week" or "this month" may have no transactions yet</li>
+                <li><strong>Try rephrasing</strong> — e.g. "total sales last 30 days" instead of "this month"</li>
+              </ul>
+              <button
+                onClick={() => run(result._question)}
+                style={{
+                  alignSelf:'flex-start', fontSize:12, padding:'5px 14px', borderRadius:8,
+                  border:'1px solid #d97706', background:'#fef3c7',
+                  color:'#92400e', cursor:'pointer', fontWeight:700,
+                }}
+              >
+                🔄 Retry with different wording
+              </button>
+            </div>
+          )}
+
           {/* Data table */}
-          {result.data && (
+          {result.data && result.data.length > 0 && (
             <div>
               <div className="flex items-center justify-between mb-2.5 flex-wrap gap-2">
                 <p className="text-xs font-semibold text-slate-500">{result.rowCount ?? result.data.length} row(s) returned</p>
