@@ -1013,9 +1013,13 @@ function EChart({ option, height = 340, onPointClick = null }) {
     if (!ref.current || !window.echarts) return;
     const inst = window.echarts.init(ref.current, null, { renderer: 'canvas' });
     instRef.current = inst;
+    /* Delayed resize ensures bars/lines render when container finalises its width */
+    const t1 = setTimeout(() => { try { inst.resize(); } catch {} }, 50);
+    const t2 = setTimeout(() => { try { inst.resize(); } catch {} }, 300);
     const onResize = () => inst.resize();
     window.addEventListener('resize', onResize);
     return () => {
+      clearTimeout(t1); clearTimeout(t2);
       window.removeEventListener('resize', onResize);
       try { inst.dispose(); } catch {}
       instRef.current = null;
@@ -1226,7 +1230,8 @@ function VBarChart(props) { return <BarChart {...props} />; }
 /* ═══════════════════════════════════════════════
    LINE CHART — smooth area + dataZoom for huge series
 ═══════════════════════════════════════════════ */
-function LineChart({ rows, labelCol, valueCols, title }) {
+function LineChart({ rows, labelCol, valueCols: valueColsProp, title }) {
+  const valueCols = valueColsProp || [];
   const [, force] = useState(0);
   useEffect(() => {
     const fn = () => force(x => x + 1);

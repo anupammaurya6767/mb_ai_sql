@@ -213,7 +213,7 @@ dbo.VW_MB_POWERBI_SLS_ARTICLE_REPORT → XnMemoDate, DepartmentShortName, Catego
 dbo.VW_MB_POWERBI_SLSXNS_REPORT    → XnDt, DepartmentShortName, CategoryShortName, BranchAlias, SupplierName, ArticleNo, Para1Name, Para2Name, SlsQty, SlrQty, NetSlsQty, NetAmount, NetSlsCostValue, BillCount
 dbo.SLS_BILLCOUNT                  → CashmemoDt, BranchId, BranchAlias, BillCount
 dbo.VW_MB_POWERBI_MIS_SUPPLIER_SLS_DATA → SalesMonth, DepartmentShortName, CategoryShortName, BranchAlias, SupplierName, NetSlsQty, NetAmount, NetSlsCostValue
-dbo.VW_MB_POWERBI_PUR_REPORT       → PurchaseDt, DepartmentShortName, CategoryShortName, BranchAlias, SupplierName, ArticleNo, Para1Name, Para2Name, PurQty, PrtQty, NetPurQty, PurNetAmount
+dbo.VW_MB_POWERBI_PUR_REPORT       → PurchaseDt, DepartmentShortName, CategoryShortName, BranchAlias, SupplierName, ArticleNo, Para1Name, Para2Name, ItemMRP, PurQty, PrtQty, NetPurQty
 dbo.VW_MB_POWERBI_PURXNS_REPORT    → XnDt, DepartmentShortName, CategoryShortName, BranchAlias, SupplierName, ArticleNo, Para1Name, Para2Name, PurQty, PrtQty, NetPurQty, PurCostValue, PurNetAmount
 dbo.VW_MB_POWERBI_PUR_QTY_WITH_COST → PurchaseDt, DepartmentShortName, CategoryShortName, BranchAlias, SupplierName, ArticleNo, Para1Name, Para2Name, PurQty, PurCost, PurCostValue
 dbo.VW_MB_POWERBI_SUPPLIER_PUR_REPORT → PurchaseDt, DepartmentShortName, CategoryShortName, BranchAlias, SupplierName, ArticleNo, Para1Name, Para2Name, Para3Name, Para4Name, PurQty, PrtQty, NetPurQty, PurNetAmount
@@ -327,9 +327,9 @@ A: SELECT TOP (20) c.CustomerFirstName + ' ' + c.CustomerLastName AS CustomerNam
    GROUP BY c.CustomerFirstName, c.CustomerLastName ORDER BY TotalSpend DESC
 
 Q: Top 10 vendors by purchase amount this year
-A: SELECT TOP (10) SupplierName, SUM(PurNetAmount) AS TotalPurchaseAmount
-   FROM dbo.VW_MB_POWERBI_PUR_REPORT
-   WHERE YEAR(PurchaseDt) = YEAR(GETDATE())
+A: SELECT TOP (10) SupplierName, SUM(PurCostValue) AS TotalPurchaseAmount
+   FROM dbo.VW_MB_POWERBI_PURXNS_REPORT
+   WHERE YEAR(XnDt) = YEAR(GETDATE())
    GROUP BY SupplierName ORDER BY TotalPurchaseAmount DESC
 
 Q: Sell-through rate by category this year
@@ -364,8 +364,8 @@ A: SELECT 'Purchase Orders' AS Metric, COUNT(*) AS OrderCount
    FROM dbo.VW_MB_POWERBI_SLSXNS_REPORT
 
 Q: Compare total purchase value and total sales value
-A: SELECT 'Total Purchase Value' AS Metric, SUM(PurNetAmount) AS TotalAmount
-   FROM dbo.VW_MB_POWERBI_PUR_REPORT
+A: SELECT 'Total Purchase Value' AS Metric, SUM(PurCostValue) AS TotalAmount
+   FROM dbo.VW_MB_POWERBI_PURXNS_REPORT
    UNION ALL
    SELECT 'Total Sales Value' AS Metric, SUM(NetAmount) AS TotalAmount
    FROM dbo.VW_MB_POWERBI_SLS_REPORT

@@ -28,3 +28,5 @@ npm-debug.log*
 # OAuth client files (if ever placed at repo root)
 client_secret*.json
 *credentials*.json
+.playwright-mcp/
+*.png

@@ -82,10 +82,19 @@ const ERP_SQL_RULES = `
    • Do NOT group by datetime — always GROUP BY CAST(col AS date) or FORMAT(col, 'MMM yyyy')
 
 10. COMMON PATTERNS
-    • Daily trend: SELECT CAST(InvoiceDt AS date) AS SaleDate, SUM(SaleNetAmount) AS TotalSales, COUNT(DISTINCT InvoiceNo) AS InvoiceCount FROM ... GROUP BY CAST(InvoiceDt AS date) ORDER BY SaleDate
+    • Daily trend: SELECT CAST(InvoiceDt AS date) AS SaleDate, SUM(SaleNetAmount) AS TotalSales, COUNT(DISTINCT InvoiceNo) AS InvoiceCount FROM dbo.VwAISalesData GROUP BY CAST(InvoiceDt AS date) ORDER BY SaleDate
     • Branch ranking: SELECT TOP 20 BranchAlias, SUM(NetAmount) AS TotalSales FROM VW_MB_POWERBI_... GROUP BY BranchAlias ORDER BY TotalSales DESC
     • Customer count: COUNT(DISTINCT CustomerId) AS CustomerCount
     • Invoice count: COUNT(DISTINCT InvoiceNo) AS InvoiceCount
+    • Product ranking (ALWAYS join for readable name — NEVER group by ItemId or ArticleNo alone):
+      SELECT TOP 10 i.Description AS ProductName, SUM(s.SaleNetAmount) AS TotalSales
+      FROM dbo.VwAISalesData s JOIN dbo.VwMstItems i ON s.ItemId = i.ItemId
+      WHERE YEAR(s.InvoiceDt) = YEAR(GETDATE())
+      GROUP BY i.Description ORDER BY TotalSales DESC
+      ⚠ ALWAYS add a date filter (this year / this month / date range) to avoid full-table scan timeouts
+      ❌ WRONG: GROUP BY s.ItemId or GROUP BY i.ArticleNo — returns codes, not names
+      ❌ WRONG: SELECT TOP 10 ArticleNo FROM VwAISalesData — no ArticleNo column in VwAISalesData
+      ❌ WRONG: No WHERE clause on a multi-million-row table — always filter by date
 `;
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -209,7 +218,18 @@ function makeDiscoverViews(pool) {
       state.question,
       state.tableHint || ""
     );
-    const topViews = extractTopViews(result, 5);
+    let topViews = extractTopViews(result, 5);
+
+    // For product name queries always include the VwAI views that support readable joins
+    const q = String(state.question || "").toLowerCase();
+    const needsProductJoin = /product.name|readable.name|description|item.name|article.name/.test(q);
+    if (needsProductJoin) {
+      for (const v of ["VwAISalesData", "VwMstItems"]) {
+        if (!topViews.includes(v)) topViews.unshift(v);
+      }
+      topViews = topViews.slice(0, 6);
+    }
+
     console.log("[langchain] top views:", topViews);
     return { viewScores: result, topViews, nodeLog: ["discover_views"] };
   };
@@ -477,8 +497,8 @@ function makeVerifyAnswer(llm) {
     const rows   = state.finalData || [];
     const answer = state.finalAnswer || "";
 
-    // Skip verification if no data or already low confidence
-    if (rows.length === 0 || state.confidence === "low") {
+    // Skip verification if no data, already low confidence, or small clean ranking (fast path)
+    if (rows.length === 0 || state.confidence === "low" || rows.length <= 10) {
       return { nodeLog: ["verify_answer"] };
     }
 
@@ -577,7 +597,8 @@ async function runLangChainQuery(opts) {
     openAIApiKey: apiKey,
     modelName:    model || "gpt-4o-mini",
     temperature:  0,
-    maxTokens:    2000,
+    maxTokens:    1200,
+    timeout:      45000,
   });
 
   let fullQuestion = String(question || "").trim();
